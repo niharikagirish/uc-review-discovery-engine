@@ -1,0 +1,2696 @@
+{
+  "name": "Urban Company – Customer Review Intelligence Engine v4",
+  "nodes": [
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5d8ac57a-fe24-489d-84aa-c849e6245d50",
+              "name": "apple_app_id",
+              "value": "1032480595",
+              "type": "string"
+            },
+            {
+              "id": "1a8504fc-68c5-404e-9554-ab97fd6988fa",
+              "name": "apple_country_code",
+              "value": "in",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1fbce1e0-0ba8-491a-b6e9-3f97b860a90b",
+      "name": "A8 Apple Source Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        320,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://itunes.apple.com/{{ $json.apple_country_code }}/rss/customerreviews/page={{ $json.apple_page }}/id={{ $json.apple_app_id }}/sortBy=mostRecent/json\n",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "cb9dfa3a-c2e9-434a-bf1d-9812c8e15fcb",
+      "name": "B2a Apple App Store - Fetch Reviews (public RSS feed)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1104,
+        528
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "feed.entry",
+        "options": {}
+      },
+      "id": "e24cee59-304b-4050-aecc-823ec7b3e498",
+      "name": "B2b Split Apple Feed Entries",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        1328,
+        448
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$json['im:rating'] && !!$json.content }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "id": "7e3c8ef2-df32-4b80-a551-60e8a6443c8d"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "40bf764c-8d60-4fcb-a3ab-8a6ed98af5cf",
+      "name": "B2c Keep Entries That Are Reviews",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        1552,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"record_kind\": \"review\",\n  \"review_id\": {{ JSON.stringify(String($json.id?.label ?? '')) }},\n  \"source_platform\": \"Apple App Store\",\n  \"source_record_type\": \"app_review\",\n  \"review_date\": {{ JSON.stringify(String($json.updated?.label ?? '')) }},\n  \"collection_date\": {{ JSON.stringify($now.toISO()) }},\n  \"rating\": {{ JSON.stringify(String($json['im:rating']?.label ?? '')) }},\n  \"review_title\": {{ JSON.stringify(String($json.title?.label ?? '')) }},\n  \"review_text\": {{ JSON.stringify(String($json.content?.label ?? '')) }},\n  \"product_or_service\": \"\",\n  \"original_url\": {{ JSON.stringify(String($json.link?.attributes?.href ?? '')) }},\n  \"engagement_count\": {{ JSON.stringify(String($json['im:voteCount']?.label ?? '')) }},\n  \"company_response\": \"\",\n  \"processing_status\": \"New\",\n  \"source_metadata\": {{ JSON.stringify(JSON.stringify({ app_version: $json['im:version']?.label ?? '', country: $('A8 Apple Source Settings').first().json.apple_country_code })) }}\n}",
+        "options": {}
+      },
+      "id": "6fe1d258-6540-457a-96f2-626af552a0b1",
+      "name": "B2d Format Apple App Store Records",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1776,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "fromJson",
+        "binaryPropertyName": "Google_Play_Review_JSON",
+        "options": {}
+      },
+      "id": "39161f03-e1de-47b0-b585-eae899e3c807",
+      "name": "Extract Google Play JSON",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        1104,
+        752
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data.reviews",
+        "options": {}
+      },
+      "id": "0597aba9-4410-41ac-9a8a-3f5dba695776",
+      "name": "Split Google Play Reviews",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        1328,
+        752
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"record_kind\": \"review\",\n  \"review_id\": {{ JSON.stringify(decodeURIComponent(((String($json.url ?? '').match(/[?&]reviewId=([^&#]+)/)) || [])[1] ?? '')) }},\n  \"source_platform\": \"Google Play Store\",\n  \"source_record_type\": \"app_review\",\n  \"review_date\": {{ JSON.stringify(String($json.date ?? '')) }},\n  \"collection_date\": {{ JSON.stringify($now.toISO()) }},\n  \"rating\": {{ JSON.stringify(String($json.rating ?? '')) }},\n  \"review_title\": {{ JSON.stringify(String($json.title ?? '')) }},\n  \"review_text\": {{ JSON.stringify(String($json.text ?? '')) }},\n  \"product_or_service\": \"\",\n  \"original_url\": {{ JSON.stringify(String($json.url ?? '')) }},\n  \"engagement_count\": {{ JSON.stringify(String($json.helpful ?? '')) }},\n  \"company_response\": {{ JSON.stringify(String($json.reply ?? '')) }},\n  \"processing_status\": \"New\",\n  \"source_metadata\": {{ JSON.stringify(JSON.stringify($json)) }}\n}",
+        "options": {}
+      },
+      "id": "706812de-e5cc-43ac-a295-0ba9d70d6b56",
+      "name": "Format Google Play Records",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1552,
+        752
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "fromJson",
+        "binaryPropertyName": "Trustpilot_Review_JSON",
+        "options": {}
+      },
+      "id": "db41b780-8f17-451f-8f49-59e903631d71",
+      "name": "Extract Trustpilot JSON",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        1104,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "id": "2ff1dd7a-1b4d-4950-a2b6-f4010c2a7409",
+      "name": "Split Trustpilot Reviews",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        1328,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  \"record_kind\": \"review\",\n  \"review_id\": {{ JSON.stringify(String($json.review_id ?? '')) }},\n  \"source_platform\": \"Trustpilot\",\n  \"source_record_type\": \"company_review\",\n  \"review_date\": {{ JSON.stringify(String($json.published_date ?? '')) }},\n  \"collection_date\": {{ JSON.stringify($now.toISO()) }},\n  \"rating\": {{ JSON.stringify(String($json.rating ?? '')) }},\n  \"review_title\": {{ JSON.stringify(String($json.title ?? '')) }},\n  \"review_text\": {{ JSON.stringify(String($json.text ?? '')) }},\n  \"product_or_service\": \"\",\n  \"original_url\": {{ JSON.stringify(String($json.review_url ?? '')) }},\n  \"engagement_count\": {{ JSON.stringify(String($json.likes ?? '')) }},\n  \"company_response\": {{ JSON.stringify(String($json.company_reply ?? '')) }},\n  \"processing_status\": \"New\",\n \"source_metadata\": {{ JSON.stringify(JSON.stringify({\n  reviewer_country: $json.reviewer_country ?? '',\n  experienced_date: $json.experienced_date ?? '',\n  verification_level: $json.verification_level ?? '',\n  topics: $json.topics ?? []\n})) }}",
+        "options": {}
+      },
+      "id": "a10f5636-4db7-49c6-a0ee-f176e4608b62",
+      "name": "Format Trustpilot Records",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1568,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "content": "B — SOURCE COLLECTION\nEach source is fetched or imported, individual reviews are extracted, and records are standardised into a common structure.",
+        "height": 80,
+        "width": 840,
+        "color": 3
+      },
+      "id": "0ef97f56-02d1-424b-8938-97d819da5938",
+      "name": "Note: B Sources",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1072,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "content": "C–F — MERGE, DEDUPLICATION & FILTERING\nReviews from all sources are merged, duplicate records are identified, previously stored reviews are checked, and records are classified by scope and relevance.",
+        "height": 80,
+        "width": 1072
+      },
+      "id": "2ae3051d-8789-4ae6-860a-3ecef026cde3",
+      "name": "Note: C-F Clean",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2128,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "content": "G — AI-POWERED REVIEW ANALYSIS\nEligible reviews are processed one at a time. A batch limit controls the number sent for analysis, and a wait node manages the request interval.",
+        "height": 80,
+        "width": 948,
+        "color": 4
+      },
+      "id": "c714c08e-7a61-4140-8b7f-47eeee40bbd5",
+      "name": "Note: G-I AI",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4384,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "dedupe_key",
+        "options": {}
+      },
+      "id": "67ac6264-2a52-4fd8-bd4b-7c1a6a19c5a2",
+      "name": "D2 Remove Duplicates Within This Run",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        2672,
+        592
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "fieldsToMatchString": "dedupe_key",
+        "joinMode": "enrichInput1",
+        "options": {}
+      },
+      "id": "f3ba2105-5634-4f66-8782-d1eacd10df35",
+      "name": "E4 Compare With Stored Keys",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3344,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "compare": "selectedFields",
+        "fieldsToCompare": "dedupe_key",
+        "options": {}
+      },
+      "id": "22e7490c-a1b4-4acf-9e64-e1636e62d016",
+      "name": "E3 Remove Duplicate Stored Keys",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.record_kind !== 'source_failure' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "id": "7999e521-172d-40ee-b1ac-ae4b260db27d"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "080e5f1b-5f04-4c46-a859-9f5d6ccac845",
+      "name": "C2 Keep Review Records (drop source-failure markers)",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        2224,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1s0aeEqiMZNu03AZ5985xs9yByHkI6kRqx7lmSSk80aU",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Raw_Reviews",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1s0aeEqiMZNu03AZ5985xs9yByHkI6kRqx7lmSSk80aU/edit#gid=0"
+        },
+        "options": {}
+      },
+      "id": "b0ca952c-12c9-47c5-8117-fc3fa9eb638f",
+      "name": "E1 Fetch Stored Review Keys [Sheets: Raw_Reviews]",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2672,
+        768
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "WMdCY5cyBr3XP7VY",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2787e340-1747-422b-9a2c-6e963eac601c",
+              "name": "dedupe_key",
+              "value": "={{ String($json.dedupe_key ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "ab6c64d1-66ca-4927-bf01-a091febf3da0",
+              "name": "stored_status",
+              "value": "=={{ ['Processed', 'Excluded'].includes(String($json.processing_status ?? '').trim()) ? 'Already stored' : '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e54fbd29-c631-48b0-aa3d-3a45edfd1b97",
+      "name": "E2 Mark Stored Keys (Reset rows count as new)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2896,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ String($json.stored_status ?? '') === '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "id": "6654e34e-bb17-42ac-bd0a-a0085995ec5c"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "598989e0-e123-48a6-b378-6994a25f67b6",
+      "name": "E5 Keep New Records Only",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        3568,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "96a65773-7a08-4625-a8e2-d3a6e7d8023e",
+              "name": "processing_status",
+              "value": "={{ $json.exclusion_reason ? 'Excluded' : 'Retained - Pending AI' }}",
+              "type": "string"
+            },
+            {
+              "id": "fd34475b-01e0-403e-8f7c-dddb74c0169d",
+              "name": "ai_failure_reason",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "4b3e9bab-57a1-4180-84cc-70c4051721be",
+              "name": "ai_failure_type",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "c91f0d4d-f982-4be7-8982-a21e68215985",
+              "name": "last_updated",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "98cd7227-7ff5-4f9a-8740-e1c8de864004",
+      "name": "F2 Set Processing Status",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        4016,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build ONE run summary from what actually happened in this execution.\n// Runs on the loop's \"done\" output, which carries every item returned to the loop.\nconst get = (name) => {\n  try { return $(name).isExecuted ? $(name).all() : []; } catch (e) { return []; }\n};\n\nconst merged = get('C1 Merge Google Play, Apple and Trustpilot');\nconst failures = merged.filter(i => i.json.record_kind === 'source_failure');\nconst reviews = merged.filter(i => i.json.record_kind !== 'source_failure');\nconst afterRunDedupe = get('D2 Remove Duplicates Within This Run').length;\nconst newRecords = get('E5 Keep New Records Only').length;\nconst statusItems = get('F2 Set Processing Status');\nconst excluded = statusItems.filter(i => i.json.processing_status === 'Excluded').length;\n\nconst loopResults = $input.all();\nconst real = loopResults.filter(i => i.json && i.json.dedupe_key);\nconst processed = real.filter(i => i.json.processing_status === 'Processed').length;\nconst failed = real.filter(i => String(i.json.processing_status || '').startsWith('AI Failed')).length;\nconst statusUpdateErrors = loopResults.filter(i => i.json && i.json.error).length;\n\nconst sourceCounts = {};\nfor (const i of reviews) {\n  const k = i.json.source_platform || 'unknown';\n  sourceCounts[k] = (sourceCounts[k] || 0) + 1;\n}\nconst withinRun = reviews.length - afterRunDedupe;\nconst alreadyStored = afterRunDedupe - newRecords;\n\nreturn [{\n  json: {\n    logged_at: $now.toISO(),\n    log_type: 'Run summary',\n    execution_id: $execution.id,\n    trigger: get('Upload Google Play and Trustpilot Reviews').length ? 'JSON file upload + Apple RSS' : 'unknown',\n    records_collected: reviews.length,\n    duplicates_within_run: withinRun,\n    already_stored: alreadyStored,\n    duplicates_identified: withinRun + alreadyStored,\n    new_records: newRecords,\n    records_excluded: excluded,\n    retained_for_ai: statusItems.length - excluded,\n    ai_processed: processed,\n    ai_failed: failed,\n    status_update_errors: statusUpdateErrors,\n    failed_sources: failures.map(i => i.json.failed_source + ': ' + i.json.error_message).join(' | '),\n    source_counts: JSON.stringify(sourceCounts),\n    failed_node: '',\n    error_message: ''\n  }\n}];"
+      },
+      "id": "ec1ed702-6905-4a11-bc19-3ff0a8ce9974",
+      "name": "J2 Build Execution Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5136,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ai_valid === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "id": "f37afb81-c0ac-4248-90b8-c19ec197e5ac"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "9a163b46-7575-4ffb-8dcb-fdbd7ecec46c",
+      "name": "H2 Is AI Output Valid and Matched to Review?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        5936,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1s0aeEqiMZNu03AZ5985xs9yByHkI6kRqx7lmSSk80aU",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Raw_Reviews"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "schema": [
+            {
+              "id": "dedupe_key",
+              "displayName": "dedupe_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "processing_status",
+              "displayName": "processing_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_failure_reason",
+              "displayName": "ai_failure_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_failure_type",
+              "displayName": "ai_failure_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_updated",
+              "displayName": "last_updated",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "value": {
+            "dedupe_key": "={{ $('G2 Process Reviews One at a Time').first().json.dedupe_key }}",
+            "processing_status": "Processed",
+            "ai_failure_reason": "",
+            "ai_failure_type": "",
+            "last_updated": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [
+            "dedupe_key"
+          ]
+        },
+        "options": {}
+      },
+      "id": "5823ccb8-d539-44e1-9c8d-3450a6696876",
+      "name": "I3 Update Raw_Reviews Status - Processed",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        6576,
+        512
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "WMdCY5cyBr3XP7VY",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "amount": 4
+      },
+      "id": "830f5ef0-2906-4e37-b2e4-5d6e438956b4",
+      "name": "G5 Wait Between Reviews (AI rate limit)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        6704,
+        768
+      ],
+      "webhookId": "6e0d10ad-a6f9-4d3d-ab23-3cbc44824194"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ddc2406d-410c-4daf-b610-56a6e4d8cffa",
+              "name": "dedupe_key",
+              "value": "={{ $('G2 Process Reviews One at a Time').first().json.dedupe_key }}",
+              "type": "string"
+            },
+            {
+              "id": "fd2afda3-245b-48b8-b068-c3f0195c238c",
+              "name": "processing_status",
+              "value": "AI Failed - Retry",
+              "type": "string"
+            },
+            {
+              "id": "06fc88cf-4ae5-4d90-b158-b5d6e47600dd",
+              "name": "ai_failure_type",
+              "value": "={{ $prevNode.name === 'G4 Extract Customer Insights with AI' ? 'provider_error' : ($prevNode.name === 'I2 Save AI Insight [Sheets: AI_Insights]' ? 'sheets_write_error' : ($json.ai_failure_type || 'validation_failed')) }}",
+              "type": "string"
+            },
+            {
+              "id": "9b4b65b9-e1f3-4a38-ad5d-c5e1518b7c74",
+              "name": "ai_failure_reason",
+              "value": "={{ $json.error ? ($prevNode.name === 'G4 AI - Analyse One Review' ? 'AI provider/API error: ' : 'Google Sheets error while saving the insight: ') + String($json.error?.message ?? $json.error) : String($json.ai_failure_reason || 'Invalid, incomplete or mismatched AI response') }}",
+              "type": "string"
+            },
+            {
+              "id": "de1ece20-6d95-4bad-8c34-f272dff9f031",
+              "name": "last_updated",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "da264e8a-fb3c-419c-af7e-801d568664b9",
+      "name": "H4 Flag AI Failure for Retry or Manual Review",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        6176,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst settings = $input.first().json;\n\nreturn [1, 2, 3, 4].map(page => ({\n  json: {\n    apple_app_id: settings.apple_app_id,\n    apple_country_code: settings.apple_country_code,\n    apple_page: page\n  }\n}));\n"
+      },
+      "id": "c163cc2b-7692-4ad4-bf9c-64ce74d7d7fe",
+      "name": "B2p Generate Apple RSS Pages 1–4",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        608,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "id": "84924517-e067-4e01-91da-89f09f76a2f8",
+      "name": "C1 Merge Google Play, Apple and Trustpilot",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2000,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5e41f1ef-b241-4299-8100-b646984662a3",
+              "name": "dedupe_key",
+              "value": "={{ (() => {\n  const src = String($json.source_platform || 'unknown').trim();\n  const id = String($json.review_id ?? '').trim();\n  if (id) return src + '|id|' + id;\n  const url = String($json.original_url ?? '').trim();\n  const text = String($json.review_text ?? '').toLowerCase().replace(/\\s+/g, ' ').trim().slice(0, 200);\n  if (url || text) return src + '|url|' + url + '|text|' + text;\n  return src + '|empty|' + $execution.id + '|' + $itemIndex;\n})() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "610ff362-2d7e-47b2-a822-b8aaba009f24",
+      "name": "C3 Generate Unique Review Key",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2448,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "aefc400b-1c47-46d8-adfa-3506189e39be",
+              "name": "exclusion_reason",
+              "value": "={{ (() => {\n  const text = String($json.review_text ?? '').trim();\n  const lower = (text + ' ' + String($json.review_title ?? '')).toLowerCase();\n  if (!text) return 'Empty record';\n  const words = text.split(/\\s+/).filter(Boolean).length;\n  if (text.length < 10 || words < 3) return 'Too short to analyse';\n  const spam = ['click here', 'earn money', 'work from home', 'promo code', 'referral code', 'use my referral', 'buy now', 'dm me for', 'free followers', 'whatsapp me'];\n  if (spam.some(k => lower.includes(k))) return 'Spam or promotional content';\n  return '';\n})() }}",
+              "type": "string"
+            },
+            {
+              "id": "f5061a0e-045e-44d9-84fd-53fc0612e1fe",
+              "name": "scope_flag",
+              "value": "={{ (() => {\n  const lower = (\n    String($json.review_text ?? '') + ' ' +\n    String($json.review_title ?? '')\n  ).toLowerCase();\n\n  const hits = [];\n\n  // InstaHelp\n  if (\n    ['instahelp', 'insta help', 'house help']\n      .some(k => lower.includes(k))\n  ) {\n    hits.push('InstaHelp');\n  }\n\n  // Native products: specific brand/product references only\n  if (\n    lower.includes('native by urban company') ||\n    lower.includes('native water purifier') ||\n    lower.includes('native purifier') ||\n    lower.includes('native ro') ||\n    lower.includes('native smart lock') ||\n    lower.includes('native lock')\n  ) {\n    hits.push('Native products');\n  }\n\n  // Possible international references: human verification required\n  if (\n    ['dubai', 'abu dhabi', 'singapore', 'saudi', 'riyadh']\n      .some(k => lower.includes(k))\n  ) {\n    hits.push('international reference');\n  }\n\n  return hits.length\n    ? 'Possible ' + hits.join(' + ') + ' - verify'\n    : '';\n})() }}",
+              "type": "string"
+            },
+            {
+              "id": "2956cca5-b79c-43b1-8b8d-c6b9141ec372",
+              "name": "relevance_flag",
+              "value": "={{ (() => {\n  const lower = ' ' + (String($json.review_text ?? '') + ' ' + String($json.review_title ?? '')).toLowerCase() + ' ';\n  if (['Google Play Store', 'Apple App Store', 'Trustpilot'].includes($json.source_platform)) return 'about_uc_app_or_service';\n  if (['urban company', 'urbancompany', 'urbanclap', 'urban clap', ' uc '].some(k => lower.includes(k))) return 'mentions_uc';\n  return 'general_home_services_or_unclear';\n})() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "8d1588c3-dea2-4e61-a922-29c88cad95f1",
+      "name": "F1 Classify Review Scope and Relevance",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3792,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.processing_status === 'Retained - Pending AI' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "id": "a9e3baec-eda6-4cd6-a63d-58b4f74c58de"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "a2b3163e-cd9c-4036-94b2-e281a0dba279",
+      "name": "G1 Keep Eligible Reviews for Analysis",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        4464,
+        672
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "maxItems": 2000
+      },
+      "id": "7f97ea27-1b34-4428-a39c-7e6e8c25cc98",
+      "name": "G1b Limit AI Batch Size",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        4688,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "9c2a68d1-91dd-4b37-be3f-03e68061cbd9",
+      "name": "G2 Process Reviews One at a Time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        4912,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ String($('G2 Process Reviews One at a Time').first().json.dedupe_key ?? '').length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "id": "78449788-6310-44bd-bea7-e6684acbfbc8"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "9cdae6cb-0638-4d15-a8b4-588ca6a084d5",
+      "name": "G3 Check Review Eligibility for AI",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        5136,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "==Analyse this single customer record. It concerns Urban Company or home services in India.\n\nResearch objective:\nUnderstand why some customers complete another service booking within 90 days of a completed booking, while others do not.\n\nAnalyse only what the customer explicitly states. Do not invent booking history, customer intentions, service locations or reasons for non-return.\n\nrecord_key: {{ JSON.stringify($json.dedupe_key) }}\nreview_id: {{ JSON.stringify(String($json.review_id ?? '')) }}\nsource_platform: {{ JSON.stringify($json.source_platform) }}\nrating: {{ JSON.stringify(String($json.rating ?? '')) }}\ntitle: {{ JSON.stringify($json.review_title) }}\ntext: {{ JSON.stringify($json.review_text) }}\ncompany_response: {{ JSON.stringify($json.company_response) }}\n\nReturn ONE JSON object with exactly these keys:\n\n- record_key: copy the record_key value above exactly.\n- review_id: copy the review_id value above exactly, empty string if empty.\n- source_platform: copy the source_platform value above exactly.\n- sentiment: one of \"positive\", \"negative\", \"neutral\", \"mixed\".\n- main_theme: short label for the main theme, or \"unclear\".\n- additional_themes: array of other short theme labels, empty array if none.\n- pain_point: specific problem the customer describes, or \"\".\n- unmet_need: expectation or need the customer says was not met, or \"\".\n- service_category: one of \"salon_spa_women\", \"salon_men\", \"cleaning_pest\", \"electrician_plumber_carpenter\", \"ac_appliance\", \"painting_revamp\", \"other\", \"unclear\".\n- journey_stage: one of \"before_booking\", \"booking_and_scheduling\", \"during_service\", \"after_service\", \"support_or_refund\", \"next_need\", \"unclear\".\n- retention_relevance: one of \"high\", \"medium\", \"low\", \"unclear\".\n- business_vertical: one of \"ics\", \"instahelp\", \"native\", \"international\", \"app_only\", \"unclear\".\n  - ics: Urban Company home or beauty service in India.\n  - instahelp: quick housekeeping or maid help.\n  - native: Native water purifier or smart lock products.\n  - international: a service explicitly described as being delivered outside India.\n  - app_only: app-related issue without a service experience.\n  - unclear: insufficient evidence.\n  Never infer international service delivery from reviewer country, reviewer location or language. A mention of another country alone is not enough.\n- booking_history_stated: one of \"first_booking\", \"repeat_customer\", \"unclear\".\n  - first_booking: ONLY when the reviewer explicitly says this was their first booking.\n  - repeat_customer: ONLY when the reviewer explicitly describes previous bookings, multiple bookings or regular use.\n  - unclear: when booking history is not stated.\n  Never infer booking history from ratings, sentiment or satisfaction.\n- stated_behaviour: one of \"intends_to_return\", \"returned_or_regular\", \"will_not_return\", \"switched_elsewhere\", \"undecided\", \"none_stated\".\n\nintends_to_return: explicitly says they want or intend to book again, but does not confirm another booking.\nreturned_or_regular: explicitly describes having booked again or regularly using Urban Company.\nwill_not_return: explicitly says they will not use the platform again.\nswitched_elsewhere: explicitly describes using or choosing another provider.\nundecided: explicitly expresses uncertainty.\nnone_stated: no future or repeat behaviour is stated.\n\nNever infer behaviour from sentiment or rating.\n- alternative_mentioned: one of \"local_provider\", \"neighbour_or_referral\", \"same_professional_direct\", \"other_app\", \"instahelp\", \"diy\", \"none\". Only use alternatives explicitly mentioned.\n- need_trigger: what caused the customer to need the service, in a few words, only if explicitly stated; otherwise \"\".\n- city_mentioned: city named in the review text, otherwise \"\".\n- repeat_relevant: JSON Boolean true or false. Use true only when the review explicitly discusses booking again or not, using another provider or option, what was expected after service, how a service need arose, or what could influence a return. A complaint about one booking alone is insufficient.\n- discovery_questions: array containing any applicable codes from:\n  \"Q1_after_service_expectations\",\n  \"Q2_need_recognition\",\n  \"Q3_who_they_turn_to\",\n  \"Q4_why_return_or_not\",\n  \"Q5_outside_app\",\n  \"Q8_unmet_need\".\n  Include only codes for which the review gives direct evidence. Otherwise use an empty array.\n- supporting_quote: short phrase of maximum 25 words copied character-for-character from the review text that supports pain_point, stated_behaviour or alternative_mentioned. Use \"\" if no supporting phrase exists.\n- summary: one or two sentences summarising only what the customer states.\n- uncertainty_notes: ambiguity, missing context or limitations, otherwise \"\".\n\nCRITICAL OUTPUT REQUIREMENTS:\n\n1. Return exactly one complete, valid JSON object. No Markdown fences and no text outside JSON.\n2. Use double quotes for all keys and strings.\n3. repeat_relevant must be an unquoted JSON Boolean true or false.\n4. additional_themes and discovery_questions must be JSON arrays of strings.\n5. Complete every field. Never truncate or omit a field.\n6. If information is absent, use the appropriate unclear, none, none_stated or empty string value.\n7. Never infer that a customer returned, will return or will not return from sentiment, rating or satisfaction alone.\n8. Distinguish an explicitly reported customer behaviour from a possible retention explanation.\n9. Do not present allegations as verified facts.\n10. Do not confuse a service complaint with confirmed 90-day non-retention.",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You are a careful customer-feedback analyst supporting a product management research study on Urban Company India Consumer Services. Your job is to classify and organise evidence, not to decide product problem statements or recommend solutions. Rules: never invent complaints; never infer a problem the text does not support; do not treat every negative review as a retention issue; treat a customer opinion as an opinion, not an established fact; allow multiple themes; keep uncertainty explicit (use \"unclear\" or leave blank); never rewrite or replace the original text. Reply with the JSON object only."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "7e61d619-ef4d-4786-bf9a-0b617d64f641",
+      "name": "G4 Extract Customer Insights with AI",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        5360,
+        672
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const rec = $('G2 Process Reviews One at a Time').first().json;\n\nconst raw = $json.text ?? $json.output ?? '';\nconst reasons = [];\nlet ai = null;\nlet failureType = '';\n\ntry {\n  if (typeof raw === 'object' && raw !== null) {\n    ai = raw;\n  } else {\n    let s = String(raw).trim();\n    s = s.replace(/^```json\\s*/i, '').replace(/\\s*```$/, '').trim();\n    ai = JSON.parse(s);\n    if (typeof ai === 'string') {\n      ai = JSON.parse(ai);\n    }\n  }\n} catch (e) {\n  failureType = 'invalid_json';\n  reasons.push('JSON parsing failed: ' + e.message);\n}\n\nif (!ai || typeof ai !== 'object' || Array.isArray(ai)) {\n  failureType = failureType || 'invalid_json';\n  reasons.push('AI response is not a JSON object');\n} else {\n  const required = [\n    'record_key', 'review_id', 'source_platform', 'sentiment', 'main_theme',\n    'additional_themes', 'pain_point', 'unmet_need', 'service_category',\n    'journey_stage', 'retention_relevance', 'summary', 'uncertainty_notes',\n    'business_vertical', 'booking_history_stated', 'stated_behaviour',\n    'alternative_mentioned', 'need_trigger', 'city_mentioned',\n    'repeat_relevant', 'discovery_questions', 'supporting_quote'\n  ];\n\n  const missing = required.filter(k => !(k in ai));\n  if (missing.length) {\n    failureType = 'missing_fields';\n    reasons.push('Missing fields: ' + missing.join(', '));\n  }\n\n  if (!['positive', 'negative', 'neutral', 'mixed'].includes(\n    String(ai.sentiment ?? '').toLowerCase().trim()\n  )) {\n    failureType = failureType || 'invalid_value';\n    reasons.push('Invalid sentiment');\n  }\n\n  if (!['high', 'medium', 'low', 'unclear'].includes(\n    String(ai.retention_relevance ?? '').toLowerCase().trim()\n  )) {\n    failureType = failureType || 'invalid_value';\n    reasons.push('Invalid retention_relevance');\n  }\n\n  if (!Array.isArray(ai.additional_themes)) {\n    failureType = failureType || 'invalid_value';\n    reasons.push('additional_themes must be an array');\n  } else if (!ai.additional_themes.every(t => typeof t === 'string')) {\n    failureType = failureType || 'invalid_value';\n    reasons.push('additional_themes must contain only strings');\n  }\n\n  const enumChecks = {\n    business_vertical: ['ics', 'instahelp', 'native', 'international', 'app_only', 'unclear'],\n    booking_history_stated: ['first_booking', 'repeat_customer', 'unclear'],\n    stated_behaviour: ['intends_to_return', 'returned_or_regular', 'will_not_return', 'switched_elsewhere', 'undecided', 'none_stated'],\n    alternative_mentioned: ['local_provider', 'neighbour_or_referral', 'same_professional_direct', 'other_app', 'instahelp', 'diy', 'none']\n  };\n  for (const [field, allowed] of Object.entries(enumChecks)) {\n    if (field in ai && !allowed.includes(String(ai[field] ?? '').toLowerCase().trim())) {\n      failureType = failureType || 'invalid_value';\n      reasons.push('Invalid ' + field);\n    }\n  }\n\n  // service_category and journey_stage must be filled in\n  for (const field of ['service_category', 'journey_stage']) {\n    if (field in ai && !String(ai[field] ?? '').trim()) {\n      failureType = failureType || 'invalid_value';\n      reasons.push(field + ' is empty');\n    }\n  }\n\n  // Accept \"true\"/\"false\" text as well as real true/false\n  if ('repeat_relevant' in ai && typeof ai.repeat_relevant === 'string') {\n    const v = ai.repeat_relevant.toLowerCase().trim();\n    if (v === 'true') ai.repeat_relevant = true;\n    if (v === 'false') ai.repeat_relevant = false;\n  }\n  if ('repeat_relevant' in ai && typeof ai.repeat_relevant !== 'boolean') {\n    failureType = failureType || 'invalid_value';\n    reasons.push('repeat_relevant must be true or false');\n  }\n\n  const allowedQuestions = ['Q1_after_service_expectations', 'Q2_need_recognition', 'Q3_who_they_turn_to', 'Q4_why_return_or_not', 'Q5_outside_app', 'Q8_unmet_need'];\n  if ('discovery_questions' in ai) {\n    if (!Array.isArray(ai.discovery_questions)) {\n      failureType = failureType || 'invalid_value';\n      reasons.push('discovery_questions must be an array');\n    } else if (!ai.discovery_questions.every(q => allowedQuestions.includes(q))) {\n      failureType = failureType || 'invalid_value';\n      reasons.push('discovery_questions contains an invalid code');\n    }\n  }\n\n  for (const field of ['need_trigger', 'city_mentioned', 'supporting_quote']) {\n    if (field in ai && typeof ai[field] !== 'string') {\n      failureType = failureType || 'invalid_value';\n      reasons.push(field + ' must be a string');\n    }\n  }\n\n  // Quote must appear in the review (ignores curly quotes, spacing and capitals)\n  if (typeof ai.supporting_quote === 'string' && ai.supporting_quote.trim()) {\n    const norm = (t) => String(t ?? '')\n      .replace(/[\\u2018\\u2019\\u201A\\u201B]/g, \"'\")\n      .replace(/[\\u201C\\u201D\\u201E\\u201F]/g, '\"')\n      .replace(/\\s+/g, ' ')\n      .toLowerCase()\n      .trim();\n    if (!norm(rec.review_text).includes(norm(ai.supporting_quote))) {\n      failureType = failureType || 'invalid_value';\n      reasons.push('supporting_quote not found in the original review text');\n    }\n  }\n\n  if (!String(ai.summary ?? '').trim()) {\n    failureType = failureType || 'invalid_value';\n    reasons.push('Summary is empty');\n  }\n\n  if (String(ai.record_key ?? '') !== String(rec.dedupe_key ?? '')) {\n    failureType = failureType || 'mismatch';\n    reasons.push('record_key does not match the review dedupe_key');\n  }\n\n  if (String(ai.review_id ?? '') !== String(rec.review_id ?? '')) {\n    failureType = failureType || 'mismatch';\n    reasons.push('review_id does not match');\n  }\n\n  if (String(ai.source_platform ?? '') !== String(rec.source_platform ?? '')) {\n    failureType = failureType || 'mismatch';\n    reasons.push('source_platform does not match');\n  }\n}\n\nreturn {\n  json: {\n    ai_valid: reasons.length === 0,\n    ai: ai ?? {},\n    ai_failure_type: reasons.length ? failureType : '',\n    ai_failure_reason: reasons.join('; '),\n    raw_ai_response: String(raw).slice(0, 4000)\n  }\n};"
+      },
+      "id": "94a074a2-716b-4c03-95d4-72bc2b4c8654",
+      "name": "H1 Validate AI Response and Evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5728,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "86b95cdd-58da-4f0d-9bde-0dd0e4ab458d",
+              "name": "dedupe_key",
+              "value": "={{ $('G2 Process Reviews One at a Time').first().json.dedupe_key }}",
+              "type": "string"
+            },
+            {
+              "id": "04736925-2f62-4760-a779-7d4a05fae3c0",
+              "name": "review_id",
+              "value": "={{ String($('G2 Process Reviews One at a Time').first().json.review_id ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "8032152a-aa0e-4128-9a0e-368cdb295fbd",
+              "name": "source_platform",
+              "value": "={{ $('G2 Process Reviews One at a Time').first().json.source_platform }}",
+              "type": "string"
+            },
+            {
+              "id": "c32ec382-0553-4e41-a209-eb22feb9d7f6",
+              "name": "rating",
+              "value": "={{ String($('G2 Process Reviews One at a Time').first().json.rating ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "6cf82523-4769-473a-b2e6-1eed98b73bff",
+              "name": "sentiment",
+              "value": "={{ String($json.ai.sentiment).toLowerCase().trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "899f5310-03db-458f-87b8-a6d2ee05cd3e",
+              "name": "theme",
+              "value": "={{ String($json.ai.main_theme ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "1c492e79-3565-4ac7-ba35-46e05893aaa2",
+              "name": "additional_themes",
+              "value": "={{ $json.ai.additional_themes.join('; ') }}",
+              "type": "string"
+            },
+            {
+              "id": "44e68b0a-f575-4bdc-a84f-a9c6db42c681",
+              "name": "pain_point",
+              "value": "={{ String($json.ai.pain_point ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "558024d5-b05d-4976-b8af-ec1da3687f3f",
+              "name": "unmet_need",
+              "value": "={{ String($json.ai.unmet_need ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "0472347f-9d44-4367-b675-b7344f07d3d6",
+              "name": "service_category",
+              "value": "={{ String($json.ai.service_category).toLowerCase().trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "dfbdfa1f-0d83-4548-b702-4b2b9833c87f",
+              "name": "journey_stage",
+              "value": "={{ String($json.ai.journey_stage).toLowerCase().trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "97012989-3f45-42ea-aa93-df63e3bec6a0",
+              "name": "retention_relevance",
+              "value": "={{ String($json.ai.retention_relevance).toLowerCase().trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "3707be7a-261d-4385-8755-292d394d0d34",
+              "name": "ai_summary",
+              "value": "={{ String($json.ai.summary) }}",
+              "type": "string"
+            },
+            {
+              "id": "e5dd128d-ceda-428a-acee-a8a836374013",
+              "name": "uncertainty_notes",
+              "value": "={{ String($json.ai.uncertainty_notes ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "2704422b-3240-4a58-9dda-39348eb76c40",
+              "name": "scope_flag",
+              "value": "={{ $('G2 Process Reviews One at a Time').first().json.scope_flag ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "0f876ea2-b07b-4f3e-b546-eecb65b375bf",
+              "name": "relevance_flag",
+              "value": "={{ $('G2 Process Reviews One at a Time').first().json.relevance_flag ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "683a60a4-42bd-448c-92e0-460ff19cb5e4",
+              "name": "original_review_text",
+              "value": "={{ $('G2 Process Reviews One at a Time').first().json.review_text }}",
+              "type": "string"
+            },
+            {
+              "id": "bd300682-6743-4c20-ad4a-2276093656af",
+              "name": "original_url",
+              "value": "={{ $('G2 Process Reviews One at a Time').first().json.original_url ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "0f07411d-7898-4b4a-838b-ef32a018b9e3",
+              "name": "processing_status",
+              "value": "Processed",
+              "type": "string"
+            },
+            {
+              "id": "a9e8beeb-2e1e-4b2d-9798-916b8df91e75",
+              "name": "analysed_at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "new-h3-business_vertical",
+              "name": "business_vertical",
+              "value": "={{ String($json.ai.business_vertical).toLowerCase().trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "new-h3-booking_history_stated",
+              "name": "booking_history_stated",
+              "value": "={{ String($json.ai.booking_history_stated).toLowerCase().trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "new-h3-stated_behaviour",
+              "name": "stated_behaviour",
+              "value": "={{ String($json.ai.stated_behaviour).toLowerCase().trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "new-h3-alternative_mentioned",
+              "name": "alternative_mentioned",
+              "value": "={{ String($json.ai.alternative_mentioned).toLowerCase().trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "new-h3-need_trigger",
+              "name": "need_trigger",
+              "value": "={{ String($json.ai.need_trigger ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "new-h3-city_mentioned",
+              "name": "city_mentioned",
+              "value": "={{ String($json.ai.city_mentioned ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "new-h3-repeat_relevant",
+              "name": "repeat_relevant",
+              "value": "={{ $json.ai.repeat_relevant === true ? 'TRUE' : 'FALSE' }}",
+              "type": "string"
+            },
+            {
+              "id": "new-h3-discovery_questions",
+              "name": "discovery_questions",
+              "value": "={{ $json.ai.discovery_questions.join('; ') }}",
+              "type": "string"
+            },
+            {
+              "id": "new-h3-supporting_quote",
+              "name": "supporting_quote",
+              "value": "={{ String($json.ai.supporting_quote ?? '') }}",
+              "type": "string"
+            },
+            {
+              "id": "new-h3-source_record_type",
+              "name": "source_record_type",
+              "value": "={{ $('G2 Process Reviews One at a Time').first().json.source_record_type ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "new-h3-review_date",
+              "name": "review_date",
+              "value": "={{ $('G2 Process Reviews One at a Time').first().json.review_date ?? '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c3d09275-0411-4a69-9e12-04b5bc3f0869",
+      "name": "H3 Structure Insight for Storage",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        6144,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1s0aeEqiMZNu03AZ5985xs9yByHkI6kRqx7lmSSk80aU",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "AI_Insights"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "schema": [
+            {
+              "id": "dedupe_key",
+              "displayName": "dedupe_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_id",
+              "displayName": "review_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_platform",
+              "displayName": "source_platform",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rating",
+              "displayName": "rating",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sentiment",
+              "displayName": "sentiment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "theme",
+              "displayName": "theme",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "additional_themes",
+              "displayName": "additional_themes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "pain_point",
+              "displayName": "pain_point",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "unmet_need",
+              "displayName": "unmet_need",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "service_category",
+              "displayName": "service_category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "journey_stage",
+              "displayName": "journey_stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "retention_relevance",
+              "displayName": "retention_relevance",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_summary",
+              "displayName": "ai_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "uncertainty_notes",
+              "displayName": "uncertainty_notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "scope_flag",
+              "displayName": "scope_flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "relevance_flag",
+              "displayName": "relevance_flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "original_review_text",
+              "displayName": "original_review_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "original_url",
+              "displayName": "original_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "processing_status",
+              "displayName": "processing_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "analysed_at",
+              "displayName": "analysed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "business_vertical",
+              "displayName": "business_vertical",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "booking_history_stated",
+              "displayName": "booking_history_stated",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "stated_behaviour",
+              "displayName": "stated_behaviour",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "alternative_mentioned",
+              "displayName": "alternative_mentioned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "need_trigger",
+              "displayName": "need_trigger",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "city_mentioned",
+              "displayName": "city_mentioned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "repeat_relevant",
+              "displayName": "repeat_relevant",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "discovery_questions",
+              "displayName": "discovery_questions",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "supporting_quote",
+              "displayName": "supporting_quote",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_record_type",
+              "displayName": "source_record_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_date",
+              "displayName": "review_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "value": {
+            "dedupe_key": "={{ $json.dedupe_key }}",
+            "review_id": "={{ $json.review_id }}",
+            "source_platform": "={{ $json.source_platform }}",
+            "rating": "={{ $json.rating }}",
+            "sentiment": "={{ $json.sentiment }}",
+            "theme": "={{ $json.theme }}",
+            "additional_themes": "={{ $json.additional_themes }}",
+            "pain_point": "={{ $json.pain_point }}",
+            "unmet_need": "={{ $json.unmet_need }}",
+            "service_category": "={{ $json.service_category }}",
+            "journey_stage": "={{ $json.journey_stage }}",
+            "retention_relevance": "={{ $json.retention_relevance }}",
+            "ai_summary": "={{ $json.ai_summary }}",
+            "uncertainty_notes": "={{ $json.uncertainty_notes }}",
+            "scope_flag": "={{ $json.scope_flag }}",
+            "relevance_flag": "={{ $json.relevance_flag }}",
+            "original_review_text": "={{ $json.original_review_text }}",
+            "original_url": "={{ $json.original_url }}",
+            "processing_status": "={{ $json.processing_status }}",
+            "analysed_at": "={{ $json.analysed_at }}",
+            "business_vertical": "={{ $json.business_vertical }}",
+            "booking_history_stated": "={{ $json.booking_history_stated }}",
+            "stated_behaviour": "={{ $json.stated_behaviour }}",
+            "alternative_mentioned": "={{ $json.alternative_mentioned }}",
+            "need_trigger": "={{ $json.need_trigger }}",
+            "city_mentioned": "={{ $json.city_mentioned }}",
+            "repeat_relevant": "={{ $json.repeat_relevant }}",
+            "discovery_questions": "={{ $json.discovery_questions }}",
+            "supporting_quote": "={{ $json.supporting_quote }}",
+            "source_record_type": "={{ $json.source_record_type }}",
+            "review_date": "={{ $json.review_date }}"
+          },
+          "matchingColumns": [
+            "dedupe_key"
+          ]
+        },
+        "options": {}
+      },
+      "id": "e05fd711-1f16-46ad-8017-30a8de06f2f1",
+      "name": "I2 Save Insight to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        6352,
+        512
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "WMdCY5cyBr3XP7VY",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1s0aeEqiMZNu03AZ5985xs9yByHkI6kRqx7lmSSk80aU",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Raw_Reviews"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "schema": [
+            {
+              "id": "dedupe_key",
+              "displayName": "dedupe_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "processing_status",
+              "displayName": "processing_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_failure_reason",
+              "displayName": "ai_failure_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_failure_type",
+              "displayName": "ai_failure_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_updated",
+              "displayName": "last_updated",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "value": {
+            "dedupe_key": "={{ $json.dedupe_key }}",
+            "processing_status": "={{ $json.processing_status }}",
+            "ai_failure_reason": "={{ $json.ai_failure_reason }}",
+            "ai_failure_type": "={{ $json.ai_failure_type }}",
+            "last_updated": "={{ $json.last_updated }}"
+          },
+          "matchingColumns": [
+            "dedupe_key"
+          ]
+        },
+        "options": {}
+      },
+      "id": "a6f79ba8-803f-4e55-8a81-959eb84d5c9e",
+      "name": "I4 Mark Failed Reviews for Retry",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        6416,
+        768
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "WMdCY5cyBr3XP7VY",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1s0aeEqiMZNu03AZ5985xs9yByHkI6kRqx7lmSSk80aU"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 539564781,
+          "mode": "list",
+          "cachedResultName": "Execution_Log",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1s0aeEqiMZNu03AZ5985xs9yByHkI6kRqx7lmSSk80aU/edit#gid=539564781"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "logged_at": "={{ $json.logged_at }}",
+            "log_type": "={{ $json.log_type }}",
+            "execution_id": "={{ $json.execution_id }}",
+            "trigger": "={{ $json.trigger }}",
+            "records_collected": "={{ $json.records_collected }}",
+            "duplicates_within_run": "={{ $json.duplicates_within_run }}",
+            "already_stored": "={{ $json.already_stored }}",
+            "duplicates_identified": "={{ $json.duplicates_identified }}",
+            "new_records": "={{ $json.new_records }}",
+            "records_excluded": "=\t{{ $json.records_excluded }}",
+            "retained_for_ai": "={{ $json.retained_for_ai }}",
+            "ai_processed": "={{ $json.ai_processed }}",
+            "ai_failed": "={{ $json.ai_failed }}",
+            "status_update_errors": "={{ $json.status_update_errors }}",
+            "failed_sources": "={{ $json.failed_sources }}",
+            "source_counts": "={{ $json.source_counts }}",
+            "failed_node": "={{ $json.failed_node }}",
+            "error_message": "={{ $json.error_message }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "logged_at",
+              "displayName": "logged_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "log_type",
+              "displayName": "log_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "execution_id",
+              "displayName": "execution_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "trigger",
+              "displayName": "trigger",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "records_collected",
+              "displayName": "records_collected",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "duplicates_within_run",
+              "displayName": "duplicates_within_run",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "already_stored",
+              "displayName": "already_stored",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "duplicates_identified",
+              "displayName": "duplicates_identified",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "new_records",
+              "displayName": "new_records",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "records_excluded",
+              "displayName": "records_excluded",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "retained_for_ai",
+              "displayName": "retained_for_ai",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_processed",
+              "displayName": "ai_processed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_failed",
+              "displayName": "ai_failed",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status_update_errors",
+              "displayName": "status_update_errors",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "failed_sources",
+              "displayName": "failed_sources",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_counts",
+              "displayName": "source_counts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "failed_node",
+              "displayName": "failed_node",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "18b4d887-8ef1-48cc-90c8-205c0f7f1ccd",
+      "name": "J3 Save Execution Summary",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        5360,
+        400
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "WMdCY5cyBr3XP7VY",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "A — CONFIGURATION & ENTRY POINTS\nThe workflow accepts Google Play and Trustpilot review exports through the upload form and collects Apple App Store reviews from the configured Indian storefront.",
+        "height": 80,
+        "width": 772,
+        "color": 5
+      },
+      "id": "1ff4874d-cc22-4e2d-8ef4-dd47a262fe90",
+      "name": "Note: G-I AI1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "83b6bf8d-9a3f-425a-8843-0fa89ea46ce4",
+              "name": "record_kind",
+              "value": "source_failure",
+              "type": "string"
+            },
+            {
+              "id": "ef47f05e-ae8e-4f7c-b9a1-11398acf6b48",
+              "name": "source_platform",
+              "value": "Apple App Store",
+              "type": "string"
+            },
+            {
+              "id": "dc9d3e74-f440-4b4f-8f2b-1b1cac42547f",
+              "name": "failed_source",
+              "value": "Apple App Store",
+              "type": "string"
+            },
+            {
+              "id": "64008841-b972-4897-9d06-ab9981c1e233",
+              "name": "error_message",
+              "value": "={{ $json.error?.message ?? (typeof $json.error === 'string' ? $json.error : JSON.stringify($json.error ?? {})) }}",
+              "type": "string"
+            },
+            {
+              "id": "dd9cf101-9b26-40ef-b93f-082505a03daa",
+              "name": "failed_at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5e4d094d-5e29-4643-a59f-e7b113302415",
+      "name": "B2x Log Apple App Store Fetch Failure",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1328,
+        592
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1s0aeEqiMZNu03AZ5985xs9yByHkI6kRqx7lmSSk80aU",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Raw_Reviews",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1s0aeEqiMZNu03AZ5985xs9yByHkI6kRqx7lmSSk80aU/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "schema": [
+            {
+              "id": "dedupe_key",
+              "displayName": "dedupe_key",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_id",
+              "displayName": "review_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_platform",
+              "displayName": "source_platform",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_record_type",
+              "displayName": "source_record_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_date",
+              "displayName": "review_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "collection_date",
+              "displayName": "collection_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rating",
+              "displayName": "rating",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_title",
+              "displayName": "review_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "review_text",
+              "displayName": "review_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "product_or_service",
+              "displayName": "product_or_service",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "original_url",
+              "displayName": "original_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "engagement_count",
+              "displayName": "engagement_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company_response",
+              "displayName": "company_response",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "processing_status",
+              "displayName": "processing_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "exclusion_reason",
+              "displayName": "exclusion_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "scope_flag",
+              "displayName": "scope_flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "relevance_flag",
+              "displayName": "relevance_flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_failure_reason",
+              "displayName": "ai_failure_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_failure_type",
+              "displayName": "ai_failure_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_updated",
+              "displayName": "last_updated",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_metadata",
+              "displayName": "source_metadata",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "value": {
+            "dedupe_key": "={{ $json.dedupe_key }}",
+            "review_id": "={{ $json.review_id }}",
+            "source_platform": "={{ $json.source_platform }}",
+            "source_record_type": "={{ $json.source_record_type }}",
+            "review_date": "={{ $json.review_date }}",
+            "collection_date": "={{ $json.collection_date }}",
+            "rating": "={{ $json.rating }}",
+            "review_title": "={{ $json.review_title }}",
+            "review_text": "={{ $json.review_text }}",
+            "product_or_service": "={{ $json.product_or_service }}",
+            "original_url": "={{ $json.original_url }}",
+            "engagement_count": "={{ $json.engagement_count }}",
+            "company_response": "={{ $json.company_response }}",
+            "processing_status": "={{ $json.processing_status }}",
+            "exclusion_reason": "={{ $json.exclusion_reason }}",
+            "scope_flag": "={{ $json.scope_flag }}",
+            "relevance_flag": "={{ $json.relevance_flag }}",
+            "ai_failure_reason": "={{ $json.ai_failure_reason }}",
+            "ai_failure_type": "={{ $json.ai_failure_type }}",
+            "last_updated": "={{ $json.last_updated }}",
+            "source_metadata": "={{ $json.source_metadata }}"
+          },
+          "matchingColumns": [
+            "dedupe_key"
+          ]
+        },
+        "options": {}
+      },
+      "id": "6e58993a-9a64-49ff-b215-c34f3af59c59",
+      "name": "I1 Save New Records",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        4240,
+        672
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "WMdCY5cyBr3XP7VY",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "H–I — VALIDATION & DATA STORAGE\nAI responses are checked against the original review, structured into insight records, and saved to Google Sheets. Failed analyses are recorded for retry.",
+        "height": 80,
+        "width": 848,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        5680,
+        192
+      ],
+      "id": "4935d361-9d80-4796-890b-01304df44570",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "J — EXECUTION SUMMARY\nThe workflow records collection counts, duplicates, exclusions, AI successes and failures, and source-level execution information.",
+        "height": 80,
+        "width": 880,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        5472,
+        320
+      ],
+      "id": "5dd77900-79d5-4daa-9f8e-a374aacf0661",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.1-flash-lite",
+        "options": {
+          "maxOutputTokens": 4000,
+          "temperature": 0.1
+        }
+      },
+      "id": "6e769e41-9a55-4260-8b31-fe04293642ee",
+      "name": "G4m AI Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        5360,
+        880
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "formTitle": "Upload Google Play and Trustpilot Reviews",
+        "formDescription": "Upload both JSON review exports together. Apple App Store reviews are collected automatically in the same run.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Google_Play_Review_JSON",
+              "fieldType": "file",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Trustpilot_Review_JSON",
+              "fieldType": "file",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "path": "urban-company-upload-reviews"
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        384,
+        832
+      ],
+      "id": "431802db-65eb-4f61-83da-acd1fc6b0f4e",
+      "name": "Upload Google Play and Trustpilot Reviews",
+      "webhookId": "66d51d6a-5ec7-4bd2-b824-e58bb5f202c9"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "A8 Apple Source Settings": {
+      "main": [
+        [
+          {
+            "node": "B2p Generate Apple RSS Pages 1–4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "B2a Apple App Store - Fetch Reviews (public RSS feed)": {
+      "main": [
+        [
+          {
+            "node": "B2b Split Apple Feed Entries",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "B2x Log Apple App Store Fetch Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "B2b Split Apple Feed Entries": {
+      "main": [
+        [
+          {
+            "node": "B2c Keep Entries That Are Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "B2x Log Apple App Store Fetch Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "B2c Keep Entries That Are Reviews": {
+      "main": [
+        [
+          {
+            "node": "B2d Format Apple App Store Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "B2d Format Apple App Store Records": {
+      "main": [
+        [
+          {
+            "node": "C1 Merge Google Play, Apple and Trustpilot",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Extract Google Play JSON": {
+      "main": [
+        [
+          {
+            "node": "Split Google Play Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Google Play Reviews": {
+      "main": [
+        [
+          {
+            "node": "Format Google Play Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Google Play Records": {
+      "main": [
+        [
+          {
+            "node": "C1 Merge Google Play, Apple and Trustpilot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Trustpilot JSON": {
+      "main": [
+        [
+          {
+            "node": "Split Trustpilot Reviews",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Trustpilot Reviews": {
+      "main": [
+        [
+          {
+            "node": "Format Trustpilot Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Trustpilot Records": {
+      "main": [
+        [
+          {
+            "node": "C1 Merge Google Play, Apple and Trustpilot",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "D2 Remove Duplicates Within This Run": {
+      "main": [
+        [
+          {
+            "node": "E4 Compare With Stored Keys",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E4 Compare With Stored Keys": {
+      "main": [
+        [
+          {
+            "node": "E5 Keep New Records Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E3 Remove Duplicate Stored Keys": {
+      "main": [
+        [
+          {
+            "node": "E4 Compare With Stored Keys",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "C2 Keep Review Records (drop source-failure markers)": {
+      "main": [
+        [
+          {
+            "node": "C3 Generate Unique Review Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E1 Fetch Stored Review Keys [Sheets: Raw_Reviews]": {
+      "main": [
+        [
+          {
+            "node": "E2 Mark Stored Keys (Reset rows count as new)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E2 Mark Stored Keys (Reset rows count as new)": {
+      "main": [
+        [
+          {
+            "node": "E3 Remove Duplicate Stored Keys",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E5 Keep New Records Only": {
+      "main": [
+        [
+          {
+            "node": "F1 Classify Review Scope and Relevance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "F2 Set Processing Status": {
+      "main": [
+        [
+          {
+            "node": "I1 Save New Records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "J2 Build Execution Summary": {
+      "main": [
+        [
+          {
+            "node": "J3 Save Execution Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "H2 Is AI Output Valid and Matched to Review?": {
+      "main": [
+        [
+          {
+            "node": "H3 Structure Insight for Storage",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "H4 Flag AI Failure for Retry or Manual Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "I3 Update Raw_Reviews Status - Processed": {
+      "main": [
+        [
+          {
+            "node": "G5 Wait Between Reviews (AI rate limit)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "G5 Wait Between Reviews (AI rate limit)": {
+      "main": [
+        [
+          {
+            "node": "G2 Process Reviews One at a Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "H4 Flag AI Failure for Retry or Manual Review": {
+      "main": [
+        [
+          {
+            "node": "I4 Mark Failed Reviews for Retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "B2p Generate Apple RSS Pages 1–4": {
+      "main": [
+        [
+          {
+            "node": "B2a Apple App Store - Fetch Reviews (public RSS feed)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "C1 Merge Google Play, Apple and Trustpilot": {
+      "main": [
+        [
+          {
+            "node": "C2 Keep Review Records (drop source-failure markers)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "C3 Generate Unique Review Key": {
+      "main": [
+        [
+          {
+            "node": "D2 Remove Duplicates Within This Run",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "E1 Fetch Stored Review Keys [Sheets: Raw_Reviews]",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "F1 Classify Review Scope and Relevance": {
+      "main": [
+        [
+          {
+            "node": "F2 Set Processing Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "G1 Keep Eligible Reviews for Analysis": {
+      "main": [
+        [
+          {
+            "node": "G1b Limit AI Batch Size",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "G1b Limit AI Batch Size": {
+      "main": [
+        [
+          {
+            "node": "G2 Process Reviews One at a Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "G2 Process Reviews One at a Time": {
+      "main": [
+        [
+          {
+            "node": "J2 Build Execution Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "G3 Check Review Eligibility for AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "G3 Check Review Eligibility for AI": {
+      "main": [
+        [
+          {
+            "node": "G4 Extract Customer Insights with AI",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "G5 Wait Between Reviews (AI rate limit)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "G4 Extract Customer Insights with AI": {
+      "main": [
+        [
+          {
+            "node": "H1 Validate AI Response and Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "H4 Flag AI Failure for Retry or Manual Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "H1 Validate AI Response and Evidence": {
+      "main": [
+        [
+          {
+            "node": "H2 Is AI Output Valid and Matched to Review?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "H3 Structure Insight for Storage": {
+      "main": [
+        [
+          {
+            "node": "I2 Save Insight to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "I2 Save Insight to Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "I3 Update Raw_Reviews Status - Processed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "H4 Flag AI Failure for Retry or Manual Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "I4 Mark Failed Reviews for Retry": {
+      "main": [
+        [
+          {
+            "node": "G5 Wait Between Reviews (AI rate limit)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "B2x Log Apple App Store Fetch Failure": {
+      "main": [
+        [
+          {
+            "node": "C1 Merge Google Play, Apple and Trustpilot",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "I1 Save New Records": {
+      "main": [
+        [
+          {
+            "node": "G1 Keep Eligible Reviews for Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "G4m AI Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "G4 Extract Customer Insights with AI",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Google Play and Trustpilot Reviews": {
+      "main": [
+        [
+          {
+            "node": "Extract Google Play JSON",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Extract Trustpilot JSON",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "A8 Apple Source Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "a1faef8f-ea21-4fbf-9ffc-f460151f348d",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b5ee6d0edfc4883a41fa3d67cd45110c51cb2d14451bacec6aaab2f7377dd6d3"
+  },
+  "nodeGroups": [],
+  "id": "UprXpDskV81L8Niz",
+  "tags": []
+}

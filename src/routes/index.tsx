@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -45,17 +45,74 @@ const SAMPLE_REVIEWS = [
     label: "Happy customer – wants the same professional",
     rating: "5",
     text: "[Professional] was very nice and sweet in her work.. no hurrying on anything Will definitely call her again",
+    originalRun: [
+      { field: "repeat_relevant", value: true },
+      { field: "stated_behaviour", value: "intends_to_return" },
+      { field: "booking_history", value: "unclear" },
+      { field: "alternative", value: "none" },
+      { field: "journey_stage", value: "after_service" },
+      { field: "sentiment", value: "positive" },
+    ],
   },
   {
     label: "Long-time customer – cancellation fees",
     rating: "1",
     text: "Proffesionals deny the job .Plus they don't refund our full amount. First we used to cancel we did not give cancellation fees until 1 hr.before the service.But now even if we cancel 2 days prior,they take cancellation fees of rs.100 Both ways UC is filling its pockets.",
+    originalRun: [
+      { field: "repeat_relevant", value: true },
+      { field: "stated_behaviour", value: "none_stated" },
+      { field: "booking_history", value: "repeat_customer" },
+      { field: "alternative", value: "none" },
+      { field: "journey_stage", value: "support_or_refund" },
+      { field: "sentiment", value: "negative" },
+    ],
   },
   {
     label: "Says they won't return",
     rating: "1",
     text: "No one else was assigned to my task instead and my order got cancelled without checking with me first. Uninstalling this app",
+    originalRun: [
+      { field: "repeat_relevant", value: true },
+      { field: "stated_behaviour", value: "will_not_return" },
+      { field: "booking_history", value: "unclear" },
+      { field: "alternative", value: "none" },
+      { field: "journey_stage", value: "booking_and_scheduling" },
+      { field: "sentiment", value: "negative" },
+    ],
   },
+  {
+    label: "Switched to another company",
+    rating: "1",
+    text: "Bathroom deep cleaning never happened... sorry I had to appoint another company for Bathroom Deep Cleaning... Bad service.",
+    originalRun: [
+      { field: "repeat_relevant", value: true },
+      { field: "stated_behaviour", value: "switched_elsewhere" },
+      { field: "booking_history", value: "unclear" },
+      { field: "alternative", value: "other_app" },
+      { field: "journey_stage", value: "during_service" },
+      { field: "sentiment", value: "negative" },
+    ],
+  },
+  {
+    label: "InstaHelp – out of scope",
+    rating: "3",
+    text: "Insta maids constantly pester for good ratings. This is what I use this app for most of the time. UC has ruined this with their rating system and now maids are only interested in sharing sob stories and begging for ratings (some even insist I rate them well and show them!) it's becoming ridiculous will not be using this app for maids anymore.",
+    originalRun: [
+      { field: "business_vertical", value: "instahelp" },
+      { field: "repeat_relevant", value: true },
+      { field: "stated_behaviour", value: "will_not_return" },
+      { field: "booking_history", value: "repeat_customer" },
+      { field: "alternative", value: "none" },
+      { field: "journey_stage", value: "after_service" },
+      { field: "sentiment", value: "negative" },
+    ],
+  },
+] as const;
+
+const NAV_SECTIONS = [
+  { id: "engine", label: "Try it" },
+  { id: "evidence", label: "Evidence" },
+  { id: "workflow", label: "Workflow" },
 ] as const;
 
 const FUNNEL_STAGES = [
@@ -359,17 +416,68 @@ function AnalysisResults({
   );
 }
 
+function OriginalFullRunResult({ sample }: { sample: (typeof SAMPLE_REVIEWS)[number] }) {
+  return (
+    <section className="analysis-card mt-4" aria-labelledby="original-run-title">
+      <div className="border-b border-border pb-3">
+        <h3 id="original-run-title" className="text-base font-semibold text-foreground">
+          Original full-run result
+        </h3>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          From the original n8n run (Gemini 3.1 Flash-Lite). Small differences can occur.
+        </p>
+      </div>
+      <dl className="mt-3 grid gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+        {sample.originalRun.map(({ field, value }) => (
+          <div key={field} className="min-w-0">
+            <dt className="break-words font-mono text-[11px] text-muted-foreground">{field}</dt>
+            <dd className="mt-1 break-words text-sm font-medium text-foreground">{String(value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 function Index() {
   const invokeAnalysis = useServerFn(analyzeReview);
   const submissionLock = useRef(false);
   const [reviewText, setReviewText] = useState("");
   const [title, setTitle] = useState("");
+  const [showTitleField, setShowTitleField] = useState(false);
   const [rating, setRating] = useState("");
+  const [activeSection, setActiveSection] = useState<(typeof NAV_SECTIONS)[number]["id"]>("engine");
+  const [selectedSample, setSelectedSample] = useState<(typeof SAMPLE_REVIEWS)[number] | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<Extract<ReviewAnalysisCallResult, { ok: true }> | null>(
     null,
   );
+
+  useEffect(() => {
+    const updateActiveSection = () => {
+      const headerBottom = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+      const activeLine = Math.max(headerBottom + 1, 128);
+      let currentSection: (typeof NAV_SECTIONS)[number]["id"] = "engine";
+
+      for (const { id } of NAV_SECTIONS) {
+        const section = document.getElementById(id);
+        if (section && section.getBoundingClientRect().top <= activeLine) {
+          currentSection = id;
+        }
+      }
+
+      setActiveSection(currentSection);
+    };
+
+    updateActiveSection();
+    window.addEventListener("scroll", updateActiveSection, { passive: true });
+    window.addEventListener("resize", updateActiveSection);
+    return () => {
+      window.removeEventListener("scroll", updateActiveSection);
+      window.removeEventListener("resize", updateActiveSection);
+    };
+  }, []);
 
   const clearOutput = () => {
     setAnalysis(null);
@@ -380,6 +488,8 @@ function Index() {
     setReviewText(sample.text);
     setRating(sample.rating);
     setTitle("");
+    setShowTitleField(false);
+    setSelectedSample(sample);
     clearOutput();
   };
 
@@ -423,7 +533,7 @@ function Index() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="border-b border-border bg-background">
+      <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
           <a href="#top" className="flex min-w-0 items-center gap-3 text-foreground">
             <span className="grid size-9 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
@@ -434,22 +544,30 @@ function Index() {
               <span className="block text-[11px] leading-4 text-muted-foreground">Independent research prototype</span>
             </span>
           </a>
-          <nav aria-label="Main navigation" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-            <a className="text-muted-foreground transition-colors hover:text-foreground" href="#engine">
-              Try it
-            </a>
-            <a className="text-muted-foreground transition-colors hover:text-foreground" href="#evidence">
-              Evidence
-            </a>
-            <a className="text-muted-foreground transition-colors hover:text-foreground" href="#workflow">
-              Workflow
-            </a>
+          <nav aria-label="Main navigation" className="flex flex-wrap items-center gap-2 text-sm">
+            {NAV_SECTIONS.map((section) => {
+              const isActive = activeSection === section.id;
+              return (
+                <a
+                  key={section.id}
+                  className={`inline-flex min-h-9 items-center rounded-full border px-3 py-1.5 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+                    isActive
+                      ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
+                      : "border-transparent text-muted-foreground hover:border-primary/30 hover:bg-primary/10 hover:text-primary"
+                  }`}
+                  href={`#${section.id}`}
+                  aria-current={isActive ? "location" : undefined}
+                >
+                  {section.label}
+                </a>
+              );
+            })}
           </nav>
         </div>
       </header>
 
       <main id="top">
-        <section id="engine" className="scroll-mt-20">
+        <section id="engine" className="scroll-mt-32">
           <div className="mx-auto max-w-7xl px-5 pb-12 pt-10 sm:px-8 sm:pb-16 sm:pt-14">
             <div className="max-w-3xl">
               <div className="flex flex-wrap items-center gap-3">
@@ -481,6 +599,9 @@ function Index() {
               </div>
 
               <div className="mt-5">
+                <p className="mb-3 text-sm leading-6 text-muted-foreground">
+                  Try a sample, paste any public Urban Company review from Google Play, the App Store or Trustpilot, or describe your own last booking.
+                </p>
                 <label htmlFor="review-text" className="mb-2 block text-sm font-medium text-foreground">
                   Review text <span className="text-negative" aria-hidden="true">*</span>
                 </label>
@@ -490,6 +611,7 @@ function Index() {
                   value={reviewText}
                   onChange={(event) => {
                     setReviewText(event.target.value);
+                    setSelectedSample(null);
                     clearOutput();
                   }}
                   maxLength={MAX_REVIEW_LENGTH}
@@ -511,21 +633,35 @@ function Index() {
 
               <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_220px]">
                 <div>
-                  <label htmlFor="review-title" className="mb-2 block text-sm font-medium text-foreground">
-                    Review title <span className="font-normal text-muted-foreground">(optional)</span>
-                  </label>
-                  <Input
-                    id="review-title"
-                    type="text"
-                    value={title}
-                    onChange={(event) => {
-                      setTitle(event.target.value);
-                      clearOutput();
-                    }}
-                    placeholder="Add a title, if available"
-                    className="h-11 rounded-md border-border bg-card shadow-none"
-                    disabled={isRunning}
-                  />
+                  {showTitleField ? (
+                    <>
+                      <label htmlFor="review-title" className="mb-2 block text-sm font-medium text-foreground">
+                        Review title <span className="font-normal text-muted-foreground">(optional)</span>
+                      </label>
+                      <Input
+                        id="review-title"
+                        type="text"
+                        value={title}
+                        onChange={(event) => {
+                          setTitle(event.target.value);
+                          clearOutput();
+                        }}
+                        placeholder="Add a title, if available"
+                        className="h-11 rounded-md border-border bg-card shadow-none"
+                        disabled={isRunning}
+                      />
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto justify-start p-0 text-sm"
+                      onClick={() => setShowTitleField(true)}
+                      disabled={isRunning}
+                    >
+                      + Add review title (optional)
+                    </Button>
+                  )}
                 </div>
                 <div>
                   <label htmlFor="review-rating" className="mb-2 block text-sm font-medium text-foreground">
@@ -560,7 +696,7 @@ function Index() {
                   <p className="text-sm font-medium text-foreground">Sample reviews</p>
                   <span className="text-xs text-muted-foreground">Select one to fill the form</span>
                 </div>
-                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {SAMPLE_REVIEWS.map((sample) => (
                     <Button
                       key={sample.label}
@@ -594,12 +730,15 @@ function Index() {
             </form>
 
             {analysis ? (
-              <AnalysisResults analysis={analysis} reviewText={reviewText} rating={rating} />
+              <>
+                <AnalysisResults analysis={analysis} reviewText={reviewText} rating={rating} />
+                {selectedSample ? <OriginalFullRunResult sample={selectedSample} /> : null}
+              </>
             ) : null}
           </div>
         </section>
 
-        <section id="evidence" className="scroll-mt-20 border-y border-border bg-muted/35">
+        <section id="evidence" className="scroll-mt-32 border-y border-border bg-muted/35">
           <div className="mx-auto max-w-7xl px-5 py-12 sm:px-8 sm:py-16">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="max-w-2xl">
@@ -700,7 +839,7 @@ function Index() {
           </div>
         </section>
 
-        <section id="workflow" className="scroll-mt-20">
+        <section id="workflow" className="scroll-mt-32">
           <div className="mx-auto max-w-7xl px-5 py-12 sm:px-8 sm:py-16">
             <div className="flex flex-wrap items-end justify-between gap-5">
               <div className="max-w-2xl">
@@ -712,8 +851,8 @@ function Index() {
               </div>
               <Button asChild variant="outline">
                 <a
-                  href="/Urban_Company_-_Customer_Review_Intelligence_Engine.json"
-                  download="Urban_Company_-_Customer_Review_Intelligence_Engine.json"
+                  href="/workflow.json"
+                  download="workflow.json"
                 >
                   <FileJson2 aria-hidden="true" />
                   <Download aria-hidden="true" />
