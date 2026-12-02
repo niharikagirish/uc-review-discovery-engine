@@ -62,8 +62,16 @@ export interface ValidationCheck {
   reason: string;
 }
 
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
 export interface ValidationReport {
-  result: Record<string, unknown> | null;
+  result: Record<string, JsonValue> | null;
   checks: ValidationCheck[];
   passed: boolean;
 }
@@ -171,13 +179,13 @@ export function validateReviewAnalysisResponse(
   rawResponse: string,
   expectedRecord: ReviewRecord,
 ): ValidationReport {
-  let result: Record<string, unknown> | null = null;
+  let result: Record<string, JsonValue> | null = null;
   let parseReason = "Response is not valid JSON.";
 
   try {
     const parsed: unknown = JSON.parse(stripMarkdownFences(rawResponse));
     if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      result = parsed as Record<string, unknown>;
+      result = parsed as Record<string, JsonValue>;
       parseReason = "One JSON object was parsed.";
     } else {
       parseReason = "Parsed JSON is not one object.";
@@ -269,11 +277,12 @@ export function validateReviewAnalysisResponse(
 
   const questions = value("discovery_questions");
   const questionsAreAllowed = isAllowedQuestionArray(questions);
+  const questionCount = isStringArray(questions) ? questions.length : 0;
   addCheck(
     "discovery_questions contains only allowed codes",
     questionsAreAllowed,
     questionsAreAllowed
-      ? `${questions.length} allowed question code(s) returned.`
+      ? `${questionCount} allowed question code(s) returned.`
       : `Expected an array using only: ${DISCOVERY_QUESTION_CODES.join(", ")}.`,
   );
 

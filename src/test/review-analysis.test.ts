@@ -127,6 +127,24 @@ describe("review analysis validation", () => {
     expect(check?.passed).toBe(false);
   });
 
+  it("reports the count of allowed discovery question codes", () => {
+    const result = validResult();
+    result["discovery_questions"] = [
+      "Q1_after_service_expectations",
+      "Q2_need_recognition",
+      "Q3_who_they_turn_to",
+      "Q4_why_return_or_not",
+      "Q5_outside_app",
+      "Q8_unmet_need",
+    ];
+    const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
+
+    const check = report.checks.find(
+      (item) => item.name === "discovery_questions contains only allowed codes",
+    );
+    expect(check?.reason).toBe("6 allowed question code(s) returned.");
+  });
+
   it("rejects a response whose identifiers do not match the request", () => {
     const result = validResult();
     result["review_id"] = "another-review";
