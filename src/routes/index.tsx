@@ -607,6 +607,7 @@ function Index() {
                 </label>
                 <Textarea
                   id="review-text"
+                  suppressHydrationWarning
                   aria-describedby="review-privacy-note review-character-count"
                   value={reviewText}
                   onChange={(event) => {
