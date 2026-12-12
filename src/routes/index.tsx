@@ -936,7 +936,7 @@ function Index() {
                       id="golden-set-title"
                       className="mt-1 text-xl font-semibold text-foreground"
                     >
-                      Golden set · 20 reviews
+                      Golden set · 20 reviews (N = 19)
                     </h3>
                   </div>
                   <Badge variant="outline" className="border-primary/25 bg-primary/5 text-primary">
@@ -944,7 +944,8 @@ function Index() {
                   </Badge>
                 </div>
                 <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                  Hand-labelled blind before seeing AI output.
+                  Hand-labelled blind before seeing AI output. One of the 20 reviews was rejected by
+                  the automatic check, so agreement is measured on the remaining 19.
                 </p>
                 <div className="mt-4 overflow-x-auto">
                   <table className="w-full min-w-[440px] border-collapse text-left text-sm">
