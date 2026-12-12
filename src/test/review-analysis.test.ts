@@ -45,7 +45,14 @@ function sampleRecord(): ReviewRecord {
   });
 }
 
-function expectCheckToPass(report: ReturnType<typeof validateReviewAnalysisResponse>, name: string) {
+function recordFor(text: string, title = ""): ReviewRecord {
+  return buildReviewRecord({ text, title, rating: "" });
+}
+
+function expectCheckToPass(
+  report: ReturnType<typeof validateReviewAnalysisResponse>,
+  name: string,
+) {
   const check = report.checks.find((item) => item.name === name);
   expect(check?.passed).toBe(true);
 }
@@ -77,7 +84,7 @@ describe("review analysis validation", () => {
     const report = validateReviewAnalysisResponse(JSON.stringify(validResult()), sampleRecord());
 
     expect(report.passed).toBe(true);
-    expect(report.checks).toHaveLength(17);
+    expect(report.checks).toHaveLength(19);
     expect(report.checks.every((check) => check.passed)).toBe(true);
   });
 
@@ -91,6 +98,7 @@ describe("review analysis validation", () => {
   it("converts the string false into a JSON boolean", () => {
     const result = validResult();
     result["repeat_relevant"] = "false";
+    result["stated_behaviour"] = "none_stated";
     const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
 
     expect(report.result?.["repeat_relevant"]).toBe(false);
@@ -102,20 +110,22 @@ describe("review analysis validation", () => {
     result["supporting_quote"] = "I will definitely return";
     const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
 
-    const check = report.checks.find((item) => item.name === "supporting_quote appears in the review text");
+    const check = report.checks.find(
+      (item) => item.name === "supporting_quote appears in the review text",
+    );
     expect(check?.passed).toBe(false);
   });
 
   it("matches supporting quotes while ignoring case, repeated spaces, and curly quotes", () => {
     const range = findSupportingQuoteRange(
       "She said “I’ll book again” next month.",
-      'i’ll   book again',
+      "i’ll   book again",
     );
 
     expect(range).not.toBeNull();
-    expect(range ? "She said “I’ll book again” next month.".slice(range.start, range.end) : "").toBe(
-      "I’ll book again",
-    );
+    expect(
+      range ? "She said “I’ll book again” next month.".slice(range.start, range.end) : "",
+    ).toBe("I’ll book again");
   });
 
   it("rejects discovery question codes outside the supplied list", () => {
@@ -123,7 +133,9 @@ describe("review analysis validation", () => {
     result["discovery_questions"] = ["Q7_not_a_valid_code"];
     const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
 
-    const check = report.checks.find((item) => item.name === "discovery_questions contains only allowed codes");
+    const check = report.checks.find(
+      (item) => item.name === "discovery_questions contains only allowed codes",
+    );
     expect(check?.passed).toBe(false);
   });
 
@@ -150,7 +162,9 @@ describe("review analysis validation", () => {
     result["review_id"] = "another-review";
     const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
 
-    const check = report.checks.find((item) => item.name === "record_key, review_id, and source_platform match the request");
+    const check = report.checks.find(
+      (item) => item.name === "record_key, review_id, and source_platform match the request",
+    );
     expect(check?.passed).toBe(false);
   });
 
@@ -160,5 +174,191 @@ describe("review analysis validation", () => {
     expect(report.result).toBeNull();
     expect(report.passed).toBe(false);
     expect(report.checks.every((check) => !check.passed)).toBe(true);
+  });
+
+  it("matches quotes in reviews that contain emoji", () => {
+    const text = "Loved it 😍😍 will book again. Bad app 👍";
+    const range = findSupportingQuoteRange(text, "will book again");
+    expect(range ? text.slice(range.start, range.end) : "").toBe("will book again");
+
+    const emojiRange = findSupportingQuoteRange("great 👍 job", "👍 job");
+    expect(emojiRange ? "great 👍 job".slice(emojiRange.start, emojiRange.end) : "").toBe("👍 job");
+
+    const trailing = findSupportingQuoteRange("great 👍", "great 👍");
+    expect(trailing ? "great 👍".slice(trailing.start, trailing.end) : "").toBe("great 👍");
+  });
+
+  it("passes the quote check for an exact quote from an emoji review", () => {
+    const result = validResult();
+    result["supporting_quote"] = "will book again";
+    const report = validateReviewAnalysisResponse(
+      JSON.stringify(result),
+      recordFor("Loved it 😍 will book again"),
+    );
+    expectCheckToPass(report, "supporting_quote appears in the review text");
+  });
+
+  it("does not claim a whitespace-only quote appears in the review", () => {
+    const result = validResult();
+    result["supporting_quote"] = "   ";
+    const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
+    const check = report.checks.find(
+      (item) => item.name === "supporting_quote appears in the review text",
+    );
+    expect(check?.reason).toBe("No supporting quote was returned.");
+  });
+
+  it("rejects supporting quotes longer than 25 words", () => {
+    const words = Array.from({ length: 26 }, (_, index) => `w${index}`).join(" ");
+    const result = validResult();
+    result["supporting_quote"] = words;
+    const report = validateReviewAnalysisResponse(JSON.stringify(result), recordFor(words));
+    const check = report.checks.find(
+      (item) => item.name === "supporting_quote is at most 25 words",
+    );
+    expect(check?.passed).toBe(false);
+  });
+
+  it("rejects service_category and journey_stage values outside the allowed lists", () => {
+    const result = validResult();
+    result["service_category"] = "banana";
+    result["journey_stage"] = "whenever";
+    const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
+    expect(
+      report.checks.find((item) => item.name === "service_category uses an allowed value")?.passed,
+    ).toBe(false);
+    expect(
+      report.checks.find((item) => item.name === "journey_stage uses an allowed value")?.passed,
+    ).toBe(false);
+  });
+
+  it("accepts enumerated labels with different case or spacing, like the original workflow", () => {
+    const result = validResult();
+    result["sentiment"] = " Positive ";
+    const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
+    expectCheckToPass(report, "sentiment uses an allowed value");
+    expect(report.result?.["sentiment"]).toBe("positive");
+  });
+
+  it("rejects non-string text fields, extra keys, and duplicate question codes", () => {
+    const result = validResult();
+    result["pain_point"] = 123;
+    result["extra"] = "x";
+    result["discovery_questions"] = ["Q8_unmet_need", "Q8_unmet_need"];
+    const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
+    expect(report.checks.find((item) => item.name === "Text fields are strings")?.passed).toBe(
+      false,
+    );
+    expect(report.checks.find((item) => item.name === "No unexpected fields")?.passed).toBe(false);
+    expect(
+      report.checks.find((item) => item.name === "discovery_questions contains only allowed codes")
+        ?.passed,
+    ).toBe(false);
+  });
+
+  it("parses JSON surrounded by extra text", () => {
+    const wrapped = `Here is the JSON:\n\`\`\`json\n${JSON.stringify(validResult())}\n\`\`\`\nHope this helps!`;
+    expect(validateReviewAnalysisResponse(wrapped, sampleRecord()).passed).toBe(true);
+    const trailing = `${JSON.stringify(validResult())}\nThanks`;
+    expect(validateReviewAnalysisResponse(trailing, sampleRecord()).passed).toBe(true);
+  });
+
+  it("marks later checks as not checked when the response cannot be parsed", () => {
+    const report = validateReviewAnalysisResponse("", sampleRecord());
+    expect(report.checks.slice(1).every((check) => check.reason.startsWith("Not checked"))).toBe(
+      true,
+    );
+  });
+
+  it("rejects review titles over 200 characters", () => {
+    expect(
+      reviewSubmissionSchema.safeParse({ text: "ok", title: "x".repeat(201), rating: "" }).success,
+    ).toBe(false);
+    expect(
+      reviewSubmissionSchema.safeParse({ text: "ok", title: "x".repeat(200), rating: "" }).success,
+    ).toBe(true);
+  });
+
+  it("never asks the user to wait longer than the interval", () => {
+    expect(getRateLimitWaitMs(10_000_000, 0)).toBe(5_000);
+  });
+});
+
+describe("evidence guardrails", () => {
+  it("sets repeat_relevant to false when the review gives no return evidence", () => {
+    const result = validResult();
+    Object.assign(result, {
+      repeat_relevant: true,
+      stated_behaviour: "none_stated",
+      alternative_mentioned: "none",
+      booking_history_stated: "unclear",
+      discovery_questions: ["Q8_unmet_need"],
+      supporting_quote: "",
+    });
+    const report = validateReviewAnalysisResponse(
+      JSON.stringify(result),
+      recordFor("The salon professional came late and was rude."),
+    );
+    expect(report.result?.["repeat_relevant"]).toBe(false);
+    expect(report.adjustments.map((item) => item.field)).toContain("repeat_relevant");
+    expect(report.passed).toBe(true);
+  });
+
+  it("keeps repeat_relevant true when the customer states they will return", () => {
+    const result = validResult();
+    result["supporting_quote"] = "";
+    const report = validateReviewAnalysisResponse(
+      JSON.stringify(result),
+      recordFor("Great facial, will definitely call her again"),
+    );
+    expect(report.result?.["repeat_relevant"]).toBe(true);
+    expect(report.adjustments).toHaveLength(0);
+  });
+
+  it("sets repeat_relevant to true when the customer explicitly says they will not return", () => {
+    const result = validResult();
+    Object.assign(result, {
+      repeat_relevant: false,
+      stated_behaviour: "will_not_return",
+      supporting_quote: "",
+    });
+    const report = validateReviewAnalysisResponse(
+      JSON.stringify(result),
+      recordFor("Uninstalling this app"),
+    );
+    expect(report.result?.["repeat_relevant"]).toBe(true);
+  });
+
+  it("changes a service category the review never mentions to unclear", () => {
+    const result = validResult();
+    Object.assign(result, { service_category: "ac_appliance", supporting_quote: "" });
+    const report = validateReviewAnalysisResponse(
+      JSON.stringify(result),
+      recordFor("Worst app ever, they took my money and nobody answers support."),
+    );
+    expect(report.result?.["service_category"]).toBe("unclear");
+    expect(report.adjustments.find((item) => item.field === "service_category")?.from).toBe(
+      "ac_appliance",
+    );
+  });
+
+  it("keeps a service category the review mentions", () => {
+    const result = validResult();
+    Object.assign(result, { service_category: "cleaning_pest", supporting_quote: "" });
+    const report = validateReviewAnalysisResponse(
+      JSON.stringify(result),
+      recordFor("Bathroom deep cleaning never happened."),
+    );
+    expect(report.result?.["service_category"]).toBe("cleaning_pest");
+  });
+
+  it("uses the review title as evidence for the service category", () => {
+    const result = validResult();
+    Object.assign(result, { service_category: "ac_appliance", supporting_quote: "" });
+    const report = validateReviewAnalysisResponse(
+      JSON.stringify(result),
+      recordFor("Technician was late.", "AC service"),
+    );
+    expect(report.result?.["service_category"]).toBe("ac_appliance");
   });
 });

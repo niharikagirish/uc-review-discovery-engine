@@ -31,12 +31,10 @@ import {
   findSupportingQuoteRange,
   getRateLimitWaitMs,
   MAX_REVIEW_LENGTH,
+  MAX_TITLE_LENGTH,
   reviewSubmissionSchema,
 } from "@/lib/review-analysis";
-import {
-  analyzeReview,
-  type ReviewAnalysisCallResult,
-} from "@/lib/review-analysis.functions";
+import { analyzeReview, type ReviewAnalysisCallResult } from "@/lib/review-analysis.functions";
 
 const RATE_LIMIT_STORAGE_KEY = "customer-review-discovery:last-analysis-at";
 
@@ -48,8 +46,8 @@ const SAMPLE_REVIEWS = [
     originalRun: [
       { field: "repeat_relevant", value: true },
       { field: "stated_behaviour", value: "intends_to_return" },
-      { field: "booking_history", value: "unclear" },
-      { field: "alternative", value: "none" },
+      { field: "booking_history_stated", value: "unclear" },
+      { field: "alternative_mentioned", value: "none" },
       { field: "journey_stage", value: "after_service" },
       { field: "sentiment", value: "positive" },
     ],
@@ -61,8 +59,8 @@ const SAMPLE_REVIEWS = [
     originalRun: [
       { field: "repeat_relevant", value: true },
       { field: "stated_behaviour", value: "none_stated" },
-      { field: "booking_history", value: "repeat_customer" },
-      { field: "alternative", value: "none" },
+      { field: "booking_history_stated", value: "repeat_customer" },
+      { field: "alternative_mentioned", value: "none" },
       { field: "journey_stage", value: "support_or_refund" },
       { field: "sentiment", value: "negative" },
     ],
@@ -74,8 +72,8 @@ const SAMPLE_REVIEWS = [
     originalRun: [
       { field: "repeat_relevant", value: true },
       { field: "stated_behaviour", value: "will_not_return" },
-      { field: "booking_history", value: "unclear" },
-      { field: "alternative", value: "none" },
+      { field: "booking_history_stated", value: "unclear" },
+      { field: "alternative_mentioned", value: "none" },
       { field: "journey_stage", value: "booking_and_scheduling" },
       { field: "sentiment", value: "negative" },
     ],
@@ -87,8 +85,8 @@ const SAMPLE_REVIEWS = [
     originalRun: [
       { field: "repeat_relevant", value: true },
       { field: "stated_behaviour", value: "switched_elsewhere" },
-      { field: "booking_history", value: "unclear" },
-      { field: "alternative", value: "other_app" },
+      { field: "booking_history_stated", value: "unclear" },
+      { field: "alternative_mentioned", value: "other_app" },
       { field: "journey_stage", value: "during_service" },
       { field: "sentiment", value: "negative" },
     ],
@@ -101,8 +99,8 @@ const SAMPLE_REVIEWS = [
       { field: "business_vertical", value: "instahelp" },
       { field: "repeat_relevant", value: true },
       { field: "stated_behaviour", value: "will_not_return" },
-      { field: "booking_history", value: "repeat_customer" },
-      { field: "alternative", value: "none" },
+      { field: "booking_history_stated", value: "repeat_customer" },
+      { field: "alternative_mentioned", value: "none" },
       { field: "journey_stage", value: "after_service" },
       { field: "sentiment", value: "negative" },
     ],
@@ -273,12 +271,11 @@ function AnalysisResults({
   const result = analysis.validation.result;
   const supportingQuote =
     typeof result?.["supporting_quote"] === "string" ? result["supporting_quote"] : "";
-  const quoteRange = supportingQuote
-    ? findSupportingQuoteRange(reviewText, supportingQuote)
-    : null;
+  const quoteRange = supportingQuote ? findSupportingQuoteRange(reviewText, supportingQuote) : null;
   const summary = typeof result?.["summary"] === "string" ? result["summary"] : "";
   const uncertaintyNotes =
     typeof result?.["uncertainty_notes"] === "string" ? result["uncertainty_notes"] : "";
+  const adjustments = analysis.validation.adjustments ?? [];
 
   return (
     <section className="mt-8 scroll-mt-24" aria-live="polite" aria-labelledby="analysis-title">
@@ -350,13 +347,40 @@ function AnalysisResults({
         </section>
       </div>
 
+      {adjustments.length > 0 ? (
+        <section className="analysis-card mt-4" aria-labelledby="adjustments-title">
+          <h3 id="adjustments-title" className="text-base font-semibold text-foreground">
+            Evidence adjustments
+          </h3>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            These labels were corrected because the review text did not support the model&rsquo;s
+            answer. The raw model response below shows the original values.
+          </p>
+          <ul className="mt-3 divide-y divide-border">
+            {adjustments.map((adjustment) => (
+              <li key={adjustment.field} className="py-3">
+                <p className="text-sm font-medium text-foreground">
+                  {humanize(adjustment.field)}: {formatField(adjustment.from)} &rarr;{" "}
+                  {formatField(adjustment.to)}
+                </p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">{adjustment.reason}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <section className="analysis-card mt-4" aria-labelledby="submitted-review-title">
         <div className="flex items-center gap-2">
           <Quote className="size-4 text-primary" aria-hidden="true" />
           <h3 id="submitted-review-title" className="text-sm font-semibold text-foreground">
             Submitted review
           </h3>
-          {rating ? <Badge variant="secondary">{rating} star{rating === "1" ? "" : "s"}</Badge> : null}
+          {rating ? (
+            <Badge variant="secondary">
+              {rating} star{rating === "1" ? "" : "s"}
+            </Badge>
+          ) : null}
         </div>
         <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-foreground">
           {quoteRange ? (
@@ -379,16 +403,17 @@ function AnalysisResults({
             Automatic checks
           </h3>
           <span className="text-xs text-muted-foreground">
-            {analysis.validation.checks.filter((check) => check.passed).length} of {analysis.validation.checks.length} passed
+            {analysis.validation.checks.filter((check) => check.passed).length} of{" "}
+            {analysis.validation.checks.length} passed
           </span>
         </div>
         <ul className="mt-3 divide-y divide-border">
           {analysis.validation.checks.map((check) => (
             <li key={check.name} className="grid grid-cols-[auto_1fr] gap-x-3 py-3">
               {check.passed ? (
-                <Check className="mt-0.5 size-4 text-positive" aria-label="Passed" />
+                <Check className="mt-0.5 size-4 text-positive" role="img" aria-label="Passed" />
               ) : (
-                <CircleX className="mt-0.5 size-4 text-negative" aria-label="Failed" />
+                <CircleX className="mt-0.5 size-4 text-negative" role="img" aria-label="Failed" />
               )}
               <div>
                 <p className="text-sm font-medium text-foreground">{check.name}</p>
@@ -410,9 +435,59 @@ function AnalysisResults({
       </details>
 
       <p className="mt-4 text-xs leading-5 text-muted-foreground">
-        This demo uses Lovable AI (Gemini). The original run used Gemini 3.1 Flash-Lite in n8n, so results can differ slightly.
+        This demo uses the same model as the original run (Gemini 3.1 Flash-Lite), called through
+        Lovable AI with stricter labelling rules and evidence checks, so results can differ from the
+        original n8n run.
       </p>
     </section>
+  );
+}
+
+function GalleryImage({
+  image,
+  eager,
+}: {
+  image: (typeof WORKFLOW_IMAGES)[number];
+  eager: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const imageRef = useRef<HTMLImageElement>(null);
+
+  // A server-rendered image can fail before hydration attaches onError, so check once on mount.
+  useEffect(() => {
+    const element = imageRef.current;
+    if (element?.complete && element.naturalWidth === 0) setFailed(true);
+  }, []);
+
+  if (failed) {
+    return (
+      <div
+        role="img"
+        aria-label={image.alt}
+        className="grid aspect-video w-full place-items-center bg-muted/35 px-4 text-center text-xs leading-5 text-muted-foreground"
+      >
+        Preview unavailable here. It loads on the published site.
+      </div>
+    );
+  }
+
+  return (
+    <a
+      href={image.src}
+      target="_blank"
+      rel="noreferrer"
+      className="block bg-muted/35 focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <img
+        ref={imageRef}
+        src={image.src}
+        alt={image.alt}
+        loading={eager ? "eager" : "lazy"}
+        onError={() => setFailed(true)}
+        className="aspect-video w-full object-contain"
+      />
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
   );
 }
 
@@ -430,8 +505,12 @@ function OriginalFullRunResult({ sample }: { sample: (typeof SAMPLE_REVIEWS)[num
       <dl className="mt-3 grid gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
         {sample.originalRun.map(({ field, value }) => (
           <div key={field} className="min-w-0">
-            <dt className="break-words font-mono text-[11px] text-muted-foreground">{field}</dt>
-            <dd className="mt-1 break-words text-sm font-medium text-foreground">{String(value)}</dd>
+            <dt className="break-words text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">
+              {humanize(field)}
+            </dt>
+            <dd className="mt-1 break-words text-sm font-medium text-foreground">
+              {formatField(value)}
+            </dd>
           </div>
         ))}
       </dl>
@@ -447,7 +526,9 @@ function Index() {
   const [showTitleField, setShowTitleField] = useState(false);
   const [rating, setRating] = useState("");
   const [activeSection, setActiveSection] = useState<(typeof NAV_SECTIONS)[number]["id"]>("engine");
-  const [selectedSample, setSelectedSample] = useState<(typeof SAMPLE_REVIEWS)[number] | null>(null);
+  const [selectedSample, setSelectedSample] = useState<(typeof SAMPLE_REVIEWS)[number] | null>(
+    null,
+  );
   const [isRunning, setIsRunning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<Extract<ReviewAnalysisCallResult, { ok: true }> | null>(
@@ -484,7 +565,7 @@ function Index() {
     setMessage(null);
   };
 
-  const useSample = (sample: (typeof SAMPLE_REVIEWS)[number]) => {
+  const applySample = (sample: (typeof SAMPLE_REVIEWS)[number]) => {
     setReviewText(sample.text);
     setRating(sample.rating);
     setTitle("");
@@ -507,7 +588,10 @@ function Index() {
     const now = Date.now();
     const waitMs = getRateLimitWaitMs(readLastRequestAt(), now);
     if (waitMs > 0) {
-      setMessage(`Please wait ${Math.ceil(waitMs / 1000)} seconds before analysing another review.`);
+      const seconds = Math.ceil(waitMs / 1000);
+      setMessage(
+        `Please wait ${seconds} second${seconds === 1 ? "" : "s"} before analysing another review.`,
+      );
       return;
     }
 
@@ -524,7 +608,9 @@ function Index() {
         setMessage(response.message);
       }
     } catch {
-      setMessage("The analysis could not be completed. Your review is still in the form; please try again.");
+      setMessage(
+        "The analysis could not be completed. Your review is still in the form; please try again.",
+      );
     } finally {
       submissionLock.current = false;
       setIsRunning(false);
@@ -532,7 +618,7 @@ function Index() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div id="top" className="min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
           <a href="#top" className="flex min-w-0 items-center gap-3 text-foreground">
@@ -540,8 +626,12 @@ function Index() {
               <Check className="size-5" aria-hidden="true" />
             </span>
             <span className="min-w-0">
-              <span className="block text-sm font-semibold leading-5">Customer Review Discovery</span>
-              <span className="block text-[11px] leading-4 text-muted-foreground">Independent research prototype</span>
+              <span className="block text-sm font-semibold leading-5">
+                Customer Review Discovery
+              </span>
+              <span className="block text-[11px] leading-4 text-muted-foreground">
+                Independent research prototype
+              </span>
             </span>
           </a>
           <nav aria-label="Main navigation" className="flex flex-wrap items-center gap-2 text-sm">
@@ -566,7 +656,7 @@ function Index() {
         </div>
       </header>
 
-      <main id="top">
+      <main>
         <section id="engine" className="scroll-mt-32">
           <div className="mx-auto max-w-7xl px-5 pb-12 pt-10 sm:px-8 sm:pb-16 sm:pt-14">
             <div className="max-w-3xl">
@@ -580,17 +670,24 @@ function Index() {
                 Customer Review Discovery Engine
               </h1>
               <p className="mt-4 max-w-2xl text-base leading-7 text-muted-foreground sm:text-lg">
-                A closer read of what customers say about returning, switching, and the service journey.
+                A closer read of what customers say about returning, switching, and the service
+                journey.
               </p>
             </div>
 
-            <form onSubmit={handleSubmit} className="tool-panel mt-9" aria-label="Review analysis form">
+            <form
+              onSubmit={handleSubmit}
+              className="tool-panel mt-9"
+              aria-label="Review analysis form"
+            >
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">
                     01 / Try the engine
                   </p>
-                  <h2 className="mt-1 text-xl font-semibold text-foreground">Paste a customer review</h2>
+                  <h2 className="mt-1 text-xl font-semibold text-foreground">
+                    Paste a customer review
+                  </h2>
                 </div>
                 <span className="inline-flex items-center gap-2 text-xs text-positive">
                   <span className="size-2 rounded-full bg-positive" aria-hidden="true" />
@@ -600,10 +697,17 @@ function Index() {
 
               <div className="mt-5">
                 <p className="mb-3 text-sm leading-6 text-muted-foreground">
-                  Try a sample, paste any public Urban Company review from Google Play, the App Store or Trustpilot, or describe your own last booking.
+                  Try a sample, paste any public Urban Company review from Google Play, the App
+                  Store or Trustpilot, or describe your own last booking.
                 </p>
-                <label htmlFor="review-text" className="mb-2 block text-sm font-medium text-foreground">
-                  Review text <span className="text-negative" aria-hidden="true">*</span>
+                <label
+                  htmlFor="review-text"
+                  className="mb-2 block text-sm font-medium text-foreground"
+                >
+                  Review text{" "}
+                  <span className="text-negative" aria-hidden="true">
+                    *
+                  </span>
                 </label>
                 <Textarea
                   id="review-text"
@@ -624,9 +728,13 @@ function Index() {
                 />
                 <div className="mt-2 flex flex-wrap items-start justify-between gap-2">
                   <p id="review-privacy-note" className="text-xs leading-5 text-muted-foreground">
-                    Please don't paste names, phone numbers or order IDs.
+                    Please don't paste names, phone numbers or order IDs. The text is sent to an AI
+                    model for analysis and is not stored.
                   </p>
-                  <span id="review-character-count" className="text-xs tabular-nums text-muted-foreground">
+                  <span
+                    id="review-character-count"
+                    className="text-xs tabular-nums text-muted-foreground"
+                  >
                     {reviewText.length.toLocaleString()} / {MAX_REVIEW_LENGTH.toLocaleString()}
                   </span>
                 </div>
@@ -636,8 +744,12 @@ function Index() {
                 <div>
                   {showTitleField ? (
                     <>
-                      <label htmlFor="review-title" className="mb-2 block text-sm font-medium text-foreground">
-                        Review title <span className="font-normal text-muted-foreground">(optional)</span>
+                      <label
+                        htmlFor="review-title"
+                        className="mb-2 block text-sm font-medium text-foreground"
+                      >
+                        Review title{" "}
+                        <span className="font-normal text-muted-foreground">(optional)</span>
                       </label>
                       <Input
                         id="review-title"
@@ -645,8 +757,10 @@ function Index() {
                         value={title}
                         onChange={(event) => {
                           setTitle(event.target.value);
+                          setSelectedSample(null);
                           clearOutput();
                         }}
+                        maxLength={MAX_TITLE_LENGTH}
                         placeholder="Add a title, if available"
                         className="h-11 rounded-md border-border bg-card shadow-none"
                         disabled={isRunning}
@@ -665,18 +779,26 @@ function Index() {
                   )}
                 </div>
                 <div>
-                  <label htmlFor="review-rating" className="mb-2 block text-sm font-medium text-foreground">
-                    Star rating <span className="font-normal text-muted-foreground">(optional)</span>
+                  <label
+                    htmlFor="review-rating"
+                    className="mb-2 block text-sm font-medium text-foreground"
+                  >
+                    Star rating{" "}
+                    <span className="font-normal text-muted-foreground">(optional)</span>
                   </label>
                   <Select
                     value={rating || "not-rated"}
                     onValueChange={(value) => {
                       setRating(value === "not-rated" ? "" : value);
+                      setSelectedSample(null);
                       clearOutput();
                     }}
                     disabled={isRunning}
                   >
-                    <SelectTrigger id="review-rating" className="h-11 rounded-md border-border bg-card shadow-none">
+                    <SelectTrigger
+                      id="review-rating"
+                      className="h-11 rounded-md border-border bg-card shadow-none"
+                    >
                       <Star className="size-4 text-warning" aria-hidden="true" />
                       <SelectValue placeholder="Choose a rating" />
                     </SelectTrigger>
@@ -704,7 +826,7 @@ function Index() {
                       type="button"
                       variant="outline"
                       className="h-auto min-h-11 justify-start whitespace-normal px-3 py-2 text-left text-xs leading-5"
-                      onClick={() => useSample(sample)}
+                      onClick={() => applySample(sample)}
                       disabled={isRunning}
                     >
                       {sample.label}
@@ -715,16 +837,29 @@ function Index() {
 
               <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
                 <p className="max-w-xl text-xs leading-5 text-muted-foreground">
-                  The analysis checks only what the review explicitly says. It does not confirm actual 90-day return behaviour.
+                  The analysis checks only what the review explicitly says. It does not confirm
+                  actual 90-day return behaviour.
                 </p>
-                <Button type="submit" size="lg" className="min-w-40" disabled={isRunning || !reviewText.trim()}>
-                  {isRunning ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+                <Button
+                  type="submit"
+                  size="lg"
+                  className="min-w-40"
+                  disabled={isRunning || !reviewText.trim()}
+                >
+                  {isRunning ? (
+                    <LoaderCircle className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ArrowRight aria-hidden="true" />
+                  )}
                   {isRunning ? "Analysing…" : "Analyse"}
                 </Button>
               </div>
 
               {message ? (
-                <p role="alert" className="mt-4 rounded-md border border-warning/30 bg-warning/10 px-4 py-3 text-sm leading-6 text-foreground">
+                <p
+                  role="alert"
+                  className="mt-4 rounded-md border border-warning/30 bg-warning/10 px-4 py-3 text-sm leading-6 text-foreground"
+                >
                   {message}
                 </p>
               ) : null}
@@ -743,10 +878,15 @@ function Index() {
           <div className="mx-auto max-w-7xl px-5 py-12 sm:px-8 sm:py-16">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="max-w-2xl">
-                <p className="text-[11px] font-semibold uppercase tracking-normal text-primary">02 / Evidence</p>
-                <h2 className="mt-2 text-3xl font-semibold text-foreground">From review collection to checked output</h2>
+                <p className="text-[11px] font-semibold uppercase tracking-normal text-primary">
+                  02 / Evidence
+                </p>
+                <h2 className="mt-2 text-3xl font-semibold text-foreground">
+                  From review collection to checked output
+                </h2>
                 <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                  A static snapshot of the original research run; the analyzer above is a transient demo.
+                  A static snapshot of the original research run; the analyzer above is a transient
+                  demo.
                 </p>
               </div>
               <Button asChild variant="outline" className="bg-background">
@@ -757,17 +897,26 @@ function Index() {
                 >
                   <ArrowUpRight aria-hidden="true" />
                   Open the full evidence log
+                  <span className="sr-only"> (opens in a new tab)</span>
                 </a>
               </Button>
             </div>
 
             <ol className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
               {FUNNEL_STAGES.map((stage, index) => (
-                <li key={stage.label} className="relative min-w-0 border-t-2 border-border bg-background px-4 py-4 sm:px-5">
+                <li
+                  key={stage.label}
+                  className="relative min-w-0 border-t-2 border-border bg-background px-4 py-4 sm:px-5"
+                >
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className={`text-3xl font-semibold tabular-nums ${stage.tone}`}>{stage.number}</span>
+                    <span className={`text-3xl font-semibold tabular-nums ${stage.tone}`}>
+                      {stage.number}
+                    </span>
                     {index < FUNNEL_STAGES.length - 1 ? (
-                      <ArrowRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                      <ArrowRight
+                        className="size-4 shrink-0 text-muted-foreground/70"
+                        aria-hidden="true"
+                      />
                     ) : null}
                   </div>
                   <h3 className="mt-2 text-sm font-semibold text-foreground">{stage.label}</h3>
@@ -780,10 +929,19 @@ function Index() {
               <section aria-labelledby="golden-set-title" className="min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">Manual comparison</p>
-                    <h3 id="golden-set-title" className="mt-1 text-xl font-semibold text-foreground">Golden set · 20 reviews</h3>
+                    <p className="text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">
+                      Manual comparison
+                    </p>
+                    <h3
+                      id="golden-set-title"
+                      className="mt-1 text-xl font-semibold text-foreground"
+                    >
+                      Golden set · 20 reviews
+                    </h3>
                   </div>
-                  <Badge variant="outline" className="border-primary/25 bg-primary/5 text-primary">Pass bar 80%</Badge>
+                  <Badge variant="outline" className="border-primary/25 bg-primary/5 text-primary">
+                    Pass bar 80%
+                  </Badge>
                 </div>
                 <p className="mt-3 text-sm leading-6 text-muted-foreground">
                   Hand-labelled blind before seeing AI output.
@@ -792,14 +950,20 @@ function Index() {
                   <table className="w-full min-w-[440px] border-collapse text-left text-sm">
                     <thead>
                       <tr className="border-b border-border text-xs text-muted-foreground">
-                        <th scope="col" className="py-3 pr-4 font-medium">Field</th>
-                        <th scope="col" className="py-3 font-medium">Observed agreement</th>
+                        <th scope="col" className="py-3 pr-4 font-medium">
+                          Field
+                        </th>
+                        <th scope="col" className="py-3 font-medium">
+                          Observed agreement
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
                       {GOLDEN_SET.map(([field, agreement]) => (
                         <tr key={field} className="border-b border-border/70 last:border-0">
-                          <th scope="row" className="py-3 pr-4 font-medium text-foreground">{field}</th>
+                          <th scope="row" className="py-3 pr-4 font-medium text-foreground">
+                            {field}
+                          </th>
                           <td className="py-3 leading-5 text-muted-foreground">{agreement}</td>
                         </tr>
                       ))}
@@ -808,22 +972,37 @@ function Index() {
                 </div>
               </section>
 
-              <section aria-labelledby="retention-check-title" className="border-t border-border pt-8 lg:border-l lg:border-t-0 lg:pl-10 lg:pt-0">
+              <section
+                aria-labelledby="retention-check-title"
+                className="border-t border-border pt-8 lg:border-l lg:border-t-0 lg:pl-10 lg:pt-0"
+              >
                 <div className="border-b border-border pb-4">
-                  <p className="text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">Intent vs. warning</p>
-                  <h3 id="retention-check-title" className="mt-1 text-xl font-semibold text-foreground">Retention check</h3>
+                  <p className="text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">
+                    Intent vs. warning
+                  </p>
+                  <h3
+                    id="retention-check-title"
+                    className="mt-1 text-xl font-semibold text-foreground"
+                  >
+                    Retention check
+                  </h3>
                 </div>
                 <p className="mt-4 text-sm leading-6 text-muted-foreground">
-                  Of 20 reviews the AI labelled <span className="font-medium text-foreground">will_not_return</span>:
+                  Of 20 reviews the AI labelled{" "}
+                  <span className="font-medium text-foreground">will_not_return</span>:
                 </p>
                 <div className="mt-5 grid grid-cols-3 gap-3">
                   <div className="border-t-2 border-positive pt-3">
                     <p className="text-2xl font-semibold tabular-nums text-positive">4</p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">(20%) stated their own intent not to return</p>
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                      (20%) stated their own intent not to return
+                    </p>
                   </div>
                   <div className="border-t-2 border-warning pt-3">
                     <p className="text-2xl font-semibold tabular-nums text-warning">13</p>
-                    <p className="mt-1 text-xs leading-5 text-muted-foreground">warnings to others</p>
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                      warnings to others
+                    </p>
                   </div>
                   <div className="border-t-2 border-border pt-3">
                     <p className="text-2xl font-semibold tabular-nums text-foreground">3</p>
@@ -831,9 +1010,13 @@ function Index() {
                   </div>
                 </div>
                 <div className="mt-7 border-l-2 border-primary pl-4">
-                  <p className="text-xs font-semibold uppercase tracking-normal text-muted-foreground">In-scope estimate</p>
+                  <p className="text-xs font-semibold uppercase tracking-normal text-muted-foreground">
+                    In-scope estimate
+                  </p>
                   <p className="mt-1 text-2xl font-semibold text-primary">About 14 of 72</p>
-                  <p className="mt-1 text-sm leading-6 text-muted-foreground">Estimated genuine non-return intent in the reviews in scope.</p>
+                  <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                    Estimated genuine non-return intent in the reviews in scope.
+                  </p>
                 </div>
               </section>
             </div>
@@ -844,17 +1027,18 @@ function Index() {
           <div className="mx-auto max-w-7xl px-5 py-12 sm:px-8 sm:py-16">
             <div className="flex flex-wrap items-end justify-between gap-5">
               <div className="max-w-2xl">
-                <p className="text-[11px] font-semibold uppercase tracking-normal text-primary">03 / How it’s built</p>
-                <h2 className="mt-2 text-3xl font-semibold text-foreground">A five-stage n8n workflow</h2>
+                <p className="text-[11px] font-semibold uppercase tracking-normal text-primary">
+                  03 / How it’s built
+                </p>
+                <h2 className="mt-2 text-3xl font-semibold text-foreground">
+                  A five-stage n8n workflow
+                </h2>
                 <p className="mt-3 text-sm leading-6 text-muted-foreground">
                   Reviews are gathered, prepared, analysed, checked, and recorded in Google Sheets.
                 </p>
               </div>
               <Button asChild variant="outline">
-                <a
-                  href="/workflow.json"
-                  download="workflow.json"
-                >
+                <a href="/workflow.json" download="workflow.json">
                   <FileJson2 aria-hidden="true" />
                   <Download aria-hidden="true" />
                   Download workflow (JSON)
@@ -870,8 +1054,13 @@ function Index() {
                 "Automatic checks reject invalid outputs",
                 "Results are saved to Google Sheets",
               ].map((step, index) => (
-                <li key={step} className="flex gap-3 border-b border-border py-4 last:border-b-0 md:flex-col md:border-b-0 md:border-r md:px-4 md:py-5 md:last:border-r-0 md:first:pl-0">
-                  <span className="shrink-0 font-mono text-xs font-medium text-primary">0{index + 1}</span>
+                <li
+                  key={step}
+                  className="flex gap-3 border-b border-border py-4 last:border-b-0 md:flex-col md:border-b-0 md:border-r md:px-4 md:py-5 md:last:border-r-0 md:first:pl-0"
+                >
+                  <span className="shrink-0 font-mono text-xs font-medium text-primary">
+                    0{index + 1}
+                  </span>
                   <span className="text-sm leading-6 text-foreground">{step}</span>
                 </li>
               ))}
@@ -879,8 +1068,12 @@ function Index() {
 
             <div className="mt-10 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">Workflow gallery</p>
-                <h3 className="mt-1 text-xl font-semibold text-foreground">Inside the original automation</h3>
+                <p className="text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">
+                  Workflow gallery
+                </p>
+                <h3 className="mt-1 text-xl font-semibold text-foreground">
+                  Inside the original automation
+                </h3>
               </div>
               <span className="text-xs text-muted-foreground">Five supplied workflow views</span>
             </div>
@@ -888,16 +1081,11 @@ function Index() {
             <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {WORKFLOW_IMAGES.map((image, index) => (
                 <figure key={image.src} className="overflow-hidden border border-border bg-card">
-                  <a href={image.src} target="_blank" rel="noreferrer" className="block bg-muted/35 focus-visible:outline-2 focus-visible:outline-ring">
-                    <img
-                      src={image.src}
-                      alt={image.alt}
-                      loading={index === 0 ? "eager" : "lazy"}
-                      className="aspect-video w-full object-contain"
-                    />
-                  </a>
+                  <GalleryImage image={image} eager={index === 0} />
                   <figcaption className="min-h-14 border-t border-border px-4 py-3 text-sm font-medium leading-5 text-foreground">
-                    <span className="mr-2 font-mono text-xs text-muted-foreground">0{index + 1}</span>
+                    <span className="mr-2 font-mono text-xs text-muted-foreground">
+                      0{index + 1}
+                    </span>
                     {image.caption}
                   </figcaption>
                 </figure>
@@ -910,7 +1098,10 @@ function Index() {
       <footer className="border-t border-border bg-muted/35">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-6 text-xs leading-5 text-muted-foreground sm:px-8">
           <p>Independent NextLeap PM Fellowship project. Not affiliated with Urban Company.</p>
-          <a href="#top" className="inline-flex items-center gap-1 font-medium text-foreground hover:text-primary">
+          <a
+            href="#top"
+            className="inline-flex items-center gap-1 font-medium text-foreground hover:text-primary"
+          >
             Back to top <ArrowUpRight className="size-3.5" aria-hidden="true" />
           </a>
         </div>

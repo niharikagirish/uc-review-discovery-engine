@@ -1,6 +1,10 @@
 # UC Discovery Engine
 
-Implement exactly the screenshot and nothing else
+A one-page demo for an independent Urban Company repeat-booking study. Paste a customer
+review and the app asks an AI model (through Lovable AI, server-side) to label it against the
+study's discovery questions. It then runs automatic checks on the answer and corrects labels
+the review text does not support. The page also shows the evidence from the original n8n
+research run and offers the workflow for download.
 
 This project was built with [Lovable](https://lovable.dev).
 
