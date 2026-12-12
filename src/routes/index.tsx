@@ -235,8 +235,22 @@ function humanize(value: string): string {
   return words.length > 0 ? `${words[0]?.toLocaleUpperCase()}${words.slice(1)}` : "Not stated";
 }
 
+// Service categories that combine several services are shown with "/" between them.
+const SERVICE_CATEGORY_LABELS: Record<string, string> = {
+  salon_spa_women: "Salon/spa (women)",
+  salon_men: "Salon (men)",
+  cleaning_pest: "Cleaning/pest",
+  electrician_plumber_carpenter: "Electrician/plumber/carpenter",
+  ac_appliance: "AC/appliance",
+  painting_revamp: "Painting/revamp",
+};
+
 function formatField(value: unknown): string {
-  if (typeof value === "string") return value.trim() ? humanize(value) : "Not stated";
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return "Not stated";
+    return SERVICE_CATEGORY_LABELS[trimmed] ?? humanize(trimmed);
+  }
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number") return String(value);
   if (Array.isArray(value)) {
