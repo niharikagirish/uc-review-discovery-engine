@@ -126,6 +126,9 @@ const ENUMERATED_FIELDS = {
   ],
 } as const satisfies Record<string, readonly string[]>;
 
+/** Input record fields that are not part of the output contract. */
+const ECHOED_INPUT_FIELDS = ["rating", "title", "text", "company_response"] as const;
+
 const TEXT_FIELDS = [
   "main_theme",
   "pain_point",
@@ -403,16 +406,31 @@ export function validateReviewAnalysisResponse(
       : `Missing: ${missingFields.join(", ")}.`,
   );
 
+  // The model sometimes copies input fields (such as rating) into its answer. They carry no
+  // analysis, so drop them rather than fail the review; any other extra field still fails.
+  const echoedInputFields: string[] = [];
+  if (result) {
+    for (const field of ECHOED_INPUT_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(result, field)) {
+        echoedInputFields.push(field);
+        delete result[field];
+      }
+    }
+  }
   const requiredFieldNames: readonly string[] = REQUIRED_ANALYSIS_FIELDS;
   const extraFields = result
     ? Object.keys(result).filter((key) => !requiredFieldNames.includes(key))
     : [];
+  const ignoredNote =
+    echoedInputFields.length > 0
+      ? ` Ignored copied input field(s): ${echoedInputFields.join(", ")}.`
+      : "";
   addCheck(
     "No unexpected fields",
     extraFields.length === 0,
     extraFields.length === 0
-      ? "Only the 22 expected fields were returned."
-      : `Unexpected: ${extraFields.join(", ")}.`,
+      ? `Only the 22 expected fields were returned.${ignoredNote}`
+      : `Unexpected: ${extraFields.join(", ")}.${ignoredNote}`,
   );
 
   for (const [name, allowedValues] of Object.entries(ENUMERATED_FIELDS)) {

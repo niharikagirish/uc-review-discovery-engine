@@ -362,3 +362,21 @@ describe("evidence guardrails", () => {
     expect(report.result?.["service_category"]).toBe("ac_appliance");
   });
 });
+
+describe("copied input fields", () => {
+  it("ignores a rating copied from the input instead of failing the review", () => {
+    const result = { ...validResult(), rating: "1" };
+    const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
+    const check = report.checks.find((item) => item.name === "No unexpected fields");
+    expect(check?.passed).toBe(true);
+    expect(check?.reason).toContain("Ignored copied input field(s): rating.");
+    expect(report.result).not.toHaveProperty("rating");
+    expect(report.passed).toBe(true);
+  });
+
+  it("still fails for other unexpected fields", () => {
+    const result = { ...validResult(), confidence: 0.9 };
+    const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
+    expect(report.checks.find((item) => item.name === "No unexpected fields")?.passed).toBe(false);
+  });
+});
