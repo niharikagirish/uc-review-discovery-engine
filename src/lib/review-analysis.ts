@@ -4,6 +4,23 @@ export const MAX_REVIEW_LENGTH = 3000;
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_QUOTE_WORDS = 25;
 export const REQUEST_INTERVAL_MS = 5000;
+/** Longer model responses are cut before parsing so a runaway answer cannot stall the server. */
+export const MAX_PARSED_RESPONSE_LENGTH = 64_000;
+
+/** Display names for service categories; categories covering several services use "/". */
+export const SERVICE_CATEGORY_LABELS: Record<string, string> = {
+  salon_spa_women: "Salon/spa (women)",
+  salon_men: "Salon (men)",
+  cleaning_pest: "Cleaning/pest",
+  electrician_plumber_carpenter: "Electrician/plumber/carpenter",
+  ac_appliance: "AC/appliance",
+  painting_revamp: "Painting/revamp",
+};
+
+/** Looks up a key without falling through to Object.prototype (e.g. "constructor"). */
+export function ownValue<T>(map: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
+}
 
 export const reviewSubmissionSchema = z.object({
   text: z
@@ -11,7 +28,9 @@ export const reviewSubmissionSchema = z.object({
     .min(1)
     .max(MAX_REVIEW_LENGTH)
     .refine((value) => value.trim().length > 0, "Paste a review before analysing."),
-  title: z.string().max(MAX_TITLE_LENGTH, `Keep the title under ${MAX_TITLE_LENGTH} characters.`),
+  title: z
+    .string()
+    .max(MAX_TITLE_LENGTH, `Keep the title to ${MAX_TITLE_LENGTH} characters or fewer.`),
   rating: z.enum(["", "1", "2", "3", "4", "5"]),
 });
 
@@ -152,9 +171,9 @@ export function buildReviewRecord(input: ReviewSubmission): ReviewRecord {
 }
 
 export function getRateLimitWaitMs(lastRequestAt: number | null, now: number): number {
-  if (lastRequestAt === null) return 0;
-  // Clamp so a timestamp in the future (clock change or edited storage) never locks the form.
-  return Math.min(REQUEST_INTERVAL_MS, Math.max(0, lastRequestAt + REQUEST_INTERVAL_MS - now));
+  // A timestamp in the future (clock change or edited storage) is ignored, so it never locks the form.
+  if (lastRequestAt === null || lastRequestAt > now) return 0;
+  return Math.max(0, lastRequestAt + REQUEST_INTERVAL_MS - now);
 }
 
 function normalizedCharacters(value: string): {
@@ -168,7 +187,15 @@ function normalizedCharacters(value: string): {
   for (const character of value) {
     const start = sourceIndex;
     sourceIndex += character.length;
-    const normalizedCharacter = character.replace(/[‘’‚‛]/g, "'").replace(/[“”„‟]/g, '"');
+    const normalizedCharacter = character
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "") // accents, so "Café" and "Cafe\u0301" both match "cafe"
+      .replace(/[\u200b\ufeff]/g, "") // zero-width space and stray byte-order marks
+      .replace(/[‘’‚‛]/g, "'")
+      .replace(/[“”„‟]/g, '"')
+      .replace(/[‐‑‒–—―−]/g, "-")
+      .replace(/…/g, "...")
+      .replace(/ς/g, "σ");
 
     if (/\s/u.test(normalizedCharacter)) {
       if (characters.length > 0 && characters[characters.length - 1] !== " ") {
@@ -178,7 +205,10 @@ function normalizedCharacters(value: string): {
       continue;
     }
 
-    for (const lowerCharacter of normalizedCharacter.toLocaleLowerCase()) {
+    for (const lowerCharacter of normalizedCharacter
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")) {
       characters.push(lowerCharacter);
       // indexOf on the joined string counts UTF-16 units, so emoji and other characters
       // outside the Basic Multilingual Plane need one range entry per unit.
@@ -235,22 +265,62 @@ function countWords(value: string): number {
   return trimmed ? trimmed.split(/\s+/u).length : 0;
 }
 
-/** Returns candidate JSON strings, most specific first, from a raw model response. */
-function jsonCandidates(raw: string): string[] {
-  const cleaned = raw.replace(/^\uFEFF/, "").trim();
-  const candidates = [cleaned];
+/** Returns the body of the first Markdown code fence, found without regular expressions. */
+function fencedBody(text: string): string | null {
+  const open = text.indexOf("```");
+  if (open < 0) return null;
+  let bodyStart = open + 3;
+  if (text.slice(bodyStart, bodyStart + 4).toLowerCase() === "json") bodyStart += 4;
+  const close = text.indexOf("```", bodyStart);
+  if (close < 0) return null;
+  return text.slice(bodyStart, close).trim();
+}
 
-  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-  if (fenced?.[1]) candidates.push(fenced[1].trim());
+/** Yields each balanced {...} block (string-aware) from the first few opening braces. */
+function* balancedObjects(text: string, maxStarts = 20): Generator<string> {
+  let searchFrom = 0;
+  for (let attempt = 0; attempt < maxStarts; attempt += 1) {
+    const start = text.indexOf("{", searchFrom);
+    if (start < 0) return;
+    searchFrom = start + 1;
 
-  // Models sometimes add a sentence before or after the object; fall back to the outermost braces.
-  const firstBrace = cleaned.indexOf("{");
-  const lastBrace = cleaned.lastIndexOf("}");
-  if (firstBrace >= 0 && lastBrace > firstBrace) {
-    candidates.push(cleaned.slice(firstBrace, lastBrace + 1));
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let index = start; index < text.length; index += 1) {
+      const character = text[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (character === "\\") escaped = true;
+        else if (character === '"') inString = false;
+        continue;
+      }
+      if (character === '"') inString = true;
+      else if (character === "{") depth += 1;
+      else if (character === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          yield text.slice(start, index + 1);
+          break;
+        }
+      }
+    }
   }
+}
 
-  return candidates;
+/** Returns candidate JSON strings, most specific first, from a raw model response. */
+function* jsonCandidates(raw: string): Generator<string> {
+  const cleaned = raw
+    .slice(0, MAX_PARSED_RESPONSE_LENGTH)
+    .replace(/^\uFEFF/, "")
+    .trim();
+  yield cleaned;
+
+  const fenced = fencedBody(cleaned);
+  if (fenced) yield fenced;
+
+  // Models sometimes add a sentence before or after the object.
+  yield* balancedObjects(fenced ?? cleaned);
 }
 
 function parseModelResponse(raw: string): { parsed: unknown; ok: boolean } {
@@ -264,22 +334,39 @@ function parseModelResponse(raw: string): { parsed: unknown; ok: boolean } {
   return { parsed: null, ok: false };
 }
 
+/** Matches whole words or phrases only, so "fan" does not match "fantastic". */
+function wordPattern(alternatives: string): RegExp {
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives})(?![\\p{L}\\p{N}])`, "iu");
+}
+
 const SERVICE_CATEGORY_EVIDENCE: Record<string, RegExp> = {
-  salon_spa_women:
-    /\b(salon|spa|facial|wax|threading|manicure|pedicure|make-?up|mehe?ndi|bleach|hair|beautician|massage|parlou?r|beauty|eyebrow|de-?tan|nail|pedi|mani)/i,
-  salon_men: /\b(salon|spa|hair|beard|shav|trim|grooming|barber|massage|facial|men'?s)/i,
-  cleaning_pest:
-    /\b(clean|bathroom|kitchen|sofa|carpet|mattress|pest|cockroach|termite|bed ?bugs?|mosquito|sanitis|sanitiz|housekeep|maid|dust|mop|toilet)/i,
-  electrician_plumber_carpenter:
-    /\b(electric|plumb|carpent|wiring|wire|switch|socket|fan|light|bulb|tap|leak|pipe|drain|drill|door|lock|furniture|cupboard|wardrobe|fitting|flush|toilet|sink|basin|mcb|tank)/i,
-  ac_appliance:
-    /\b(a\.?c\.?\b|air ?condition|fridge|refrigerator|washing machine|washer|microwave|geyser|water heater|chimney|r\.?o\.?\b|purifier|appliance|tv\b|television|cooler|oven|stove|hob|dishwasher|gas)/i,
-  painting_revamp:
-    /\b(paint|wall|waterproof|revamp|renovat|wallpaper|polish|putty|texture|interior)/i,
+  salon_spa_women: wordPattern(
+    "salons?|spas?|facials?|wax|waxing|threading|manicures?|pedicures?|mani-?pedi|make-?up|mehe?ndi|bleach|bleaching|hair|haircuts?|hair ?spa|hairstyl(?:e|es|ing)|beauticians?|massages?|parlou?rs?|beauty|eyebrows?|de-?tan|nail art|nails|body polish(?:ing)?",
+  ),
+  salon_men: wordPattern(
+    "salons?|spas?|hair|haircuts?|beards?|shave|shaving|trim|trimming|grooming|barbers?|massages?|facials?|men'?s salon",
+  ),
+  cleaning_pest: wordPattern(
+    "clean|cleans|cleaning|cleaned|cleaners?|deep[- ]?clean(?:ing)?|bathrooms?|sofas?|carpets?|mattress(?:es)?|pests?|cockroach(?:es)?|termites?|bed ?bugs?|mosquito(?:es|s)?|rats?|rodents?|fumigat(?:e|ed|ion|ing)|saniti[sz](?:e|ed|ation|ing)|housekeeping|maids?|dusting|mopping|toilets?|window washing|safai|safaai|jhadu|pocha",
+  ),
+  electrician_plumber_carpenter: wordPattern(
+    "electricians?|electrical|plumb(?:er|ers|ing)|carpent(?:er|ers|ry)|wiring|rewiring|switch ?boards?|sockets?|fans?|lights?|tube ?lights?|bulbs?|taps?|leaks?|leaking|leakage|pipes?|drains?|drainage|drill|drilling|doors?|locks?|furniture|cupboards?|wardrobes?|shelf|shelves|curtains?|curtain rods?|beds?|fittings?|flush|toilets?|commodes?|sinks?|basins?|mcbs?|water tanks?|inverters?|geysers?|chandeliers?|handyman|bijli|bijli ?wala|mistri",
+  ),
+  ac_appliance: wordPattern(
+    "acs?|a\\.c\\.?|air ?condition(?:er|ers|ing)?|aircon|fridges?|refrigerators?|washing machines?|washers?|microwaves?|geysers?|water heaters?|chimneys?|ro|r\\.o\\.?|water purifiers?|purifiers?|appliances?|tvs?|televisions?|air coolers?|coolers|ovens?|stoves?|hobs?|dishwashers?|gas stoves?|gas leaks?|inverters?",
+  ),
+  painting_revamp: wordPattern(
+    "paint|paints|painted|painter|painters|painting|repaint(?:ed|ing)?|walls?|waterproof(?:ing)?|damp|dampness|damp proofing|revamp|renovat(?:e|ed|ion|ing)|wallpapers?|wood polish(?:ing)?|putty|texture painting|makeover",
+  ),
 };
 
-// Indic scripts: keyword evidence is English-only, so skip the category guardrail for these reviews.
-const INDIC_SCRIPT = /[\u0900-\u0DFF]/u;
+// Keyword evidence is English and Hinglish only, so reviews written mainly in an Indic
+// script skip the category guardrail.
+function isMainlyIndicScript(text: string): boolean {
+  const indic = text.match(/[\u0900-\u0DFF]/gu)?.length ?? 0;
+  const latin = text.match(/[A-Za-z]/g)?.length ?? 0;
+  return indic > 0 && indic >= (indic + latin) * 0.5;
+}
 
 const RETURN_EVIDENCE_QUESTIONS = [
   "Q1_after_service_expectations",
@@ -306,12 +393,12 @@ export function applyEvidenceGuardrails(
   const category = result["service_category"];
   const reviewText = `${record.title}\n${record.text}`;
   if (typeof category === "string") {
-    const categoryPattern = SERVICE_CATEGORY_EVIDENCE[category];
-    if (categoryPattern && !INDIC_SCRIPT.test(reviewText) && !categoryPattern.test(reviewText)) {
+    const categoryPattern = ownValue(SERVICE_CATEGORY_EVIDENCE, category);
+    if (categoryPattern && !isMainlyIndicScript(reviewText) && !categoryPattern.test(reviewText)) {
       adjust(
         "service_category",
         "unclear",
-        `The review does not name or describe a ${category.replaceAll("_", " ")} service.`,
+        `The review does not name or describe this service (${ownValue(SERVICE_CATEGORY_LABELS, category) ?? category}).`,
       );
     }
   }
@@ -344,7 +431,7 @@ export function applyEvidenceGuardrails(
     adjust(
       "repeat_relevant",
       true,
-      "The review explicitly states return behaviour or an alternative provider.",
+      "The model's own labels show return behaviour or an alternative provider, so the review is relevant to returning.",
     );
   }
 

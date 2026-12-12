@@ -279,8 +279,8 @@ describe("review analysis validation", () => {
     ).toBe(true);
   });
 
-  it("never asks the user to wait longer than the interval", () => {
-    expect(getRateLimitWaitMs(10_000_000, 0)).toBe(5_000);
+  it("ignores a last-request time in the future instead of locking the form", () => {
+    expect(getRateLimitWaitMs(10_000_000, 0)).toBe(0);
   });
 });
 
@@ -378,5 +378,132 @@ describe("copied input fields", () => {
     const result = { ...validResult(), confidence: 0.9 };
     const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
     expect(report.checks.find((item) => item.name === "No unexpected fields")?.passed).toBe(false);
+  });
+});
+
+describe("final QA/QC regressions", () => {
+  it("handles an unclosed code fence with a long whitespace run quickly", () => {
+    const started = Date.now();
+    const report = validateReviewAnalysisResponse(
+      "```" + "\n".repeat(20_000) + "x",
+      sampleRecord(),
+    );
+    expect(report.passed).toBe(false);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  it("handles a very large garbage response quickly", () => {
+    const started = Date.now();
+    validateReviewAnalysisResponse("{".repeat(200_000), sampleRecord());
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it.each(["constructor", "toString", "__proto__", "hasOwnProperty", " Constructor "])(
+    "does not crash on the prototype key %s as a service category",
+    (key) => {
+      const result = { ...validResult(), service_category: key };
+      const report = validateReviewAnalysisResponse(JSON.stringify(result), sampleRecord());
+      expect(
+        report.checks.find((item) => item.name === "service_category uses an allowed value")
+          ?.passed,
+      ).toBe(false);
+    },
+  );
+
+  it("parses JSON when the prose before it contains braces", () => {
+    const raw = `Note {draft}: ${JSON.stringify(validResult())} done {ok}.`;
+    expect(validateReviewAnalysisResponse(raw, sampleRecord()).passed).toBe(true);
+  });
+
+  it("parses JSON whose strings contain braces", () => {
+    const result = { ...validResult(), summary: "Said {great} and }odd{ things." };
+    const raw = `Here you go: ${JSON.stringify(result)} Thanks {smile}`;
+    expect(validateReviewAnalysisResponse(raw, sampleRecord()).passed).toBe(true);
+  });
+
+  it.each([
+    ["Café was great", "café"],
+    ["Cafe\u0301 was great", "café"],
+    ["Visited İstanbul", "istanbul"],
+    ["ΟΔΟΣ", "οδος"],
+    ["Pay\u200Bment failed", "payment failed"],
+    ["Waited... forever", "Waited… forever"],
+    ["Pro came late — again", "Pro came late - again"],
+  ])("matches quotes despite character differences (%s)", (text, quote) => {
+    expect(findSupportingQuoteRange(text, quote)).not.toBeNull();
+  });
+
+  it("explains category corrections in plain words", () => {
+    const result = { ...validResult(), service_category: "ac_appliance", supporting_quote: "" };
+    const report = validateReviewAnalysisResponse(
+      JSON.stringify(result),
+      recordFor("Bad support."),
+    );
+    expect(report.adjustments[0]?.reason).toBe(
+      "The review does not name or describe this service (AC/appliance).",
+    );
+  });
+});
+
+describe("service category word matching", () => {
+  function categoryAfterGuardrail(category: string, text: string): unknown {
+    const result = { ...validResult(), service_category: category, supporting_quote: "" };
+    return validateReviewAnalysisResponse(JSON.stringify(result), recordFor(text)).result?.[
+      "service_category"
+    ];
+  }
+
+  it.each([
+    ["electrician_plumber_carpenter", "The app experience was fantastic"],
+    ["electrician_plumber_carpenter", "I tapped the button twice"],
+    ["electrician_plumber_carpenter", "Lightning fast refund"],
+    ["electrician_plumber_carpenter", "He arrived at my doorstep"],
+    ["electrician_plumber_carpenter", "My account got locked"],
+    ["electrician_plumber_carpenter", "Switched to another app"],
+    ["electrician_plumber_carpenter", "They leaked my phone number"],
+    ["painting_revamp", "Money stuck in my wallet"],
+    ["painting_revamp", "Very polished professional"],
+    ["painting_revamp", "Interior of the app is confusing"],
+    ["ac_appliance", "Gaslighting by customer care"],
+    ["ac_appliance", "This app is cooler than others"],
+    ["salon_spa_women", "Space was messy and spam calls"],
+    ["salon_spa_women", "Nailed it, manipulative pricing"],
+    ["salon_men", "Trimmed the bill"],
+    ["cleaning_pest", "Cleanup of my refund took ages"],
+    ["cleaning_pest", "Maiden booking was fine"],
+  ])("changes %s to unclear for an unrelated word: %s", (category, text) => {
+    expect(categoryAfterGuardrail(category, text)).toBe("unclear");
+  });
+
+  it.each([
+    ["ac_appliance", "Both ACs stopped cooling"],
+    ["ac_appliance", "Aircon servicing was late"],
+    ["ac_appliance", "Got my inverter battery replaced"],
+    ["ac_appliance", "R.O. service was fine"],
+    ["electrician_plumber_carpenter", "The handyman fixed the curtain rod"],
+    ["electrician_plumber_carpenter", "Fixed the geyser connection"],
+    ["electrician_plumber_carpenter", "Chandelier installation went well"],
+    ["electrician_plumber_carpenter", "Bijli wala came late"],
+    ["cleaning_pest", "Rat control did not work"],
+    ["cleaning_pest", "Fumigation service was poor"],
+    ["cleaning_pest", "Ghar ki safai achhi thi"],
+    ["salon_spa_women", "Body polishing was great"],
+    ["painting_revamp", "They repainted my flat"],
+    ["painting_revamp", "Damp proofing failed"],
+    ["painting_revamp", "Kitchen makeover was great"],
+  ])("keeps %s when the service is named: %s", (category, text) => {
+    expect(categoryAfterGuardrail(category, text)).toBe(category);
+  });
+
+  it("still checks a mostly-English review that contains one Hindi word", () => {
+    expect(categoryAfterGuardrail("ac_appliance", "Payment failed, app is useless धन्यवाद")).toBe(
+      "unclear",
+    );
+  });
+
+  it("skips the check for a review written mainly in Hindi", () => {
+    expect(categoryAfterGuardrail("ac_appliance", "एसी ठीक से ठंडा नहीं कर रहा था")).toBe(
+      "ac_appliance",
+    );
   });
 });

@@ -45,13 +45,25 @@ export class SlidingWindowLimiter {
   }
 }
 
-/** Picks the most trustworthy client address header available. */
+const MAX_CLIENT_KEY_LENGTH = 64;
+
+/**
+ * Picks the most trustworthy client address header available.
+ *
+ * cf-connecting-ip is set by Cloudflare and cannot be forged by the client. Elsewhere the
+ * rightmost x-forwarded-for entry is the one added by the nearest proxy; the leftmost entries
+ * and x-real-ip may come straight from the client, so they are used only as a last resort.
+ */
 export function clientKeyFromHeaders(getHeader: (name: string) => string | undefined): string {
-  const forwardedFor = getHeader("x-forwarded-for")?.split(",")[0]?.trim();
-  return (
+  const forwardedFor = getHeader("x-forwarded-for")
+    ?.split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .at(-1);
+  const key =
     getHeader("cf-connecting-ip")?.trim() ||
-    getHeader("x-real-ip")?.trim() ||
     forwardedFor ||
-    "unknown-client"
-  );
+    getHeader("x-real-ip")?.trim() ||
+    "unknown-client";
+  return key.slice(0, MAX_CLIENT_KEY_LENGTH);
 }

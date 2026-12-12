@@ -77,8 +77,9 @@ export const analyzeReview = createServerFn({ method: "POST" })
         if (choice?.finish_reason) finishReason = choice.finish_reason;
       }
 
-      if (finishReason === "length") {
-        console.error("Review analysis was cut off at the output token limit.");
+      if (finishReason !== null && finishReason !== "stop") {
+        // "length" means the answer hit the token cap; "content_filter" means it was blocked.
+        console.error(`Review analysis ended early: finish_reason=${String(finishReason)}.`);
       }
 
       return {

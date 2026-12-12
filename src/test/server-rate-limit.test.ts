@@ -26,7 +26,23 @@ describe("server rate limit", () => {
     expect(clientKeyFromHeaders((name) => headers[name])).toBe("1.1.1.1");
     expect(
       clientKeyFromHeaders((name) => (name === "x-forwarded-for" ? "2.2.2.2, 3.3.3.3" : undefined)),
-    ).toBe("2.2.2.2");
+    ).toBe("3.3.3.3");
     expect(clientKeyFromHeaders(() => undefined)).toBe("unknown-client");
+  });
+
+  it("does not trust a client-supplied x-real-ip over x-forwarded-for", () => {
+    const headers: Record<string, string> = {
+      "x-real-ip": "9.9.9.9",
+      "x-forwarded-for": "4.4.4.4",
+    };
+    expect(clientKeyFromHeaders((name) => headers[name])).toBe("4.4.4.4");
+  });
+
+  it("caps very long client keys", () => {
+    expect(
+      clientKeyFromHeaders((name) =>
+        name === "cf-connecting-ip" ? "x".repeat(10_000) : undefined,
+      ),
+    ).toHaveLength(64);
   });
 });

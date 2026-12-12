@@ -32,7 +32,9 @@ import {
   getRateLimitWaitMs,
   MAX_REVIEW_LENGTH,
   MAX_TITLE_LENGTH,
+  ownValue,
   reviewSubmissionSchema,
+  SERVICE_CATEGORY_LABELS,
 } from "@/lib/review-analysis";
 import { analyzeReview, type ReviewAnalysisCallResult } from "@/lib/review-analysis.functions";
 
@@ -235,21 +237,29 @@ function humanize(value: string): string {
   return words.length > 0 ? `${words[0]?.toLocaleUpperCase()}${words.slice(1)}` : "Not stated";
 }
 
-// Service categories that combine several services are shown with "/" between them.
-const SERVICE_CATEGORY_LABELS: Record<string, string> = {
-  salon_spa_women: "Salon/spa (women)",
-  salon_men: "Salon (men)",
-  cleaning_pest: "Cleaning/pest",
-  electrician_plumber_carpenter: "Electrician/plumber/carpenter",
-  ac_appliance: "AC/appliance",
-  painting_revamp: "Painting/revamp",
+// One name per field, used by the results, the adjustments box and the original-run card.
+const FIELD_LABELS: Record<string, string> = {
+  repeat_relevant: "Repeat relevance",
+  stated_behaviour: "Stated behaviour",
+  booking_history_stated: "Booking history",
+  alternative_mentioned: "Alternative mentioned",
+  journey_stage: "Journey stage",
+  service_category: "Service category",
+  sentiment: "Sentiment",
+  business_vertical: "Business vertical",
+  retention_relevance: "Retention relevance",
 };
+
+function fieldLabel(field: string): string {
+  return ownValue(FIELD_LABELS, field) ?? humanize(field);
+}
 
 function formatField(value: unknown): string {
   if (typeof value === "string") {
     const trimmed = value.trim();
     if (!trimmed) return "Not stated";
-    return SERVICE_CATEGORY_LABELS[trimmed] ?? humanize(trimmed);
+    // ownValue never falls through to Object.prototype, so "constructor" or "__proto__" stay text.
+    return ownValue(SERVICE_CATEGORY_LABELS, trimmed) ?? humanize(trimmed);
   }
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number") return String(value);
@@ -266,7 +276,7 @@ function Detail({ label, value }: { label: string; value: unknown }) {
       <dt className="text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">
         {label}
       </dt>
-      <dd className="mt-1 break-words text-sm font-medium leading-6 text-foreground">
+      <dd className="mt-1 text-sm font-medium leading-6 text-foreground [overflow-wrap:anywhere]">
         {formatField(value)}
       </dd>
     </div>
@@ -316,45 +326,50 @@ function AnalysisResults({
       </div>
 
       <div className="mt-5 grid gap-4 md:grid-cols-2">
-        <section className="analysis-card">
+        <section className="analysis-card min-w-0">
           <h3 className="text-base font-semibold text-foreground">Retention signals</h3>
-          <dl className="mt-3 grid gap-x-6 sm:grid-cols-2">
+          <dl className="mt-3 grid min-w-0 gap-x-6 sm:grid-cols-2">
             <Detail label="Repeat relevance" value={result?.["repeat_relevant"]} />
             <Detail label="Stated behaviour" value={result?.["stated_behaviour"]} />
             <Detail label="Booking history" value={result?.["booking_history_stated"]} />
             <Detail label="Alternative mentioned" value={result?.["alternative_mentioned"]} />
+            <Detail label="Retention relevance" value={result?.["retention_relevance"]} />
+            <Detail label="Sentiment" value={result?.["sentiment"]} />
           </dl>
         </section>
 
-        <section className="analysis-card">
+        <section className="analysis-card min-w-0">
           <h3 className="text-base font-semibold text-foreground">Journey</h3>
-          <dl className="mt-3 grid gap-x-6 sm:grid-cols-2">
+          <dl className="mt-3 grid min-w-0 gap-x-6 sm:grid-cols-2">
             <Detail label="Journey stage" value={result?.["journey_stage"]} />
             <Detail label="Service category" value={result?.["service_category"]} />
+            <Detail label="Business vertical" value={result?.["business_vertical"]} />
             <Detail label="Need trigger" value={result?.["need_trigger"]} />
+            <Detail label="City mentioned" value={result?.["city_mentioned"]} />
           </dl>
         </section>
 
-        <section className="analysis-card">
+        <section className="analysis-card min-w-0">
           <h3 className="text-base font-semibold text-foreground">Themes</h3>
-          <dl className="mt-3 grid gap-x-6 sm:grid-cols-2">
+          <dl className="mt-3 grid min-w-0 gap-x-6 sm:grid-cols-2">
             <Detail label="Main theme" value={result?.["main_theme"]} />
             <Detail label="Additional themes" value={result?.["additional_themes"]} />
             <Detail label="Pain point" value={result?.["pain_point"]} />
             <Detail label="Unmet need" value={result?.["unmet_need"]} />
+            <Detail label="Discovery questions" value={result?.["discovery_questions"]} />
           </dl>
         </section>
 
-        <section className="analysis-card">
+        <section className="analysis-card min-w-0">
           <h3 className="text-base font-semibold text-foreground">Summary</h3>
-          <p className="mt-3 text-sm leading-6 text-foreground">
+          <p className="mt-3 text-sm leading-6 text-foreground [overflow-wrap:anywhere]">
             {summary || "No summary was returned."}
           </p>
           <div className="mt-4 border-t border-border pt-3">
             <p className="text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">
               Uncertainty notes
             </p>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            <p className="mt-1 text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">
               {uncertaintyNotes || "None stated."}
             </p>
           </div>
@@ -367,14 +382,14 @@ function AnalysisResults({
             Evidence adjustments
           </h3>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            These labels were corrected because the review text did not support the model&rsquo;s
-            answer. The raw model response below shows the original values.
+            These labels were changed because they did not agree with the review text or with the
+            model&rsquo;s other answers. The raw model response below shows the original values.
           </p>
           <ul className="mt-3 divide-y divide-border">
             {adjustments.map((adjustment) => (
               <li key={adjustment.field} className="py-3">
-                <p className="text-sm font-medium text-foreground">
-                  {humanize(adjustment.field)}: {formatField(adjustment.from)} &rarr;{" "}
+                <p className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">
+                  {fieldLabel(adjustment.field)}: {formatField(adjustment.from)} &rarr;{" "}
                   {formatField(adjustment.to)}
                 </p>
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">{adjustment.reason}</p>
@@ -396,7 +411,7 @@ function AnalysisResults({
             </Badge>
           ) : null}
         </div>
-        <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-foreground">
+        <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-foreground [overflow-wrap:anywhere]">
           {quoteRange ? (
             <>
               {reviewText.slice(0, quoteRange.start)}
@@ -423,7 +438,7 @@ function AnalysisResults({
         </div>
         <ul className="mt-3 divide-y divide-border">
           {analysis.validation.checks.map((check) => (
-            <li key={check.name} className="grid grid-cols-[auto_1fr] gap-x-3 py-3">
+            <li key={check.name} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 py-3">
               {check.passed ? (
                 <Check className="mt-0.5 size-4 text-positive" role="img" aria-label="Passed" />
               ) : (
@@ -431,7 +446,9 @@ function AnalysisResults({
               )}
               <div>
                 <p className="text-sm font-medium text-foreground">{check.name}</p>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">{check.reason}</p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+                  {check.reason}
+                </p>
               </div>
             </li>
           ))}
@@ -520,9 +537,9 @@ function OriginalFullRunResult({ sample }: { sample: (typeof SAMPLE_REVIEWS)[num
         {sample.originalRun.map(({ field, value }) => (
           <div key={field} className="min-w-0">
             <dt className="break-words text-[11px] font-semibold uppercase tracking-normal text-muted-foreground">
-              {humanize(field)}
+              {fieldLabel(field)}
             </dt>
-            <dd className="mt-1 break-words text-sm font-medium text-foreground">
+            <dd className="mt-1 text-sm font-medium text-foreground [overflow-wrap:anywhere]">
               {formatField(value)}
             </dd>
           </div>
